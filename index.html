@@ -1,0 +1,369 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#171717">
+<title>Chat IA</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+<style>
+:root{--bg:#212121;--side:#171717;--txt:#ececec;--mut:#9b9b9b;--box:#303030;--line:#3a3a3a;--acc:#10a37f;--user:#2f2f2f}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--txt);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+[hidden]{display:none!important}
+#login{min-height:100%;display:flex;align-items:center;justify-content:center;padding:20px}
+.lcard{width:min(380px,100%);background:#2a2a2a;border-radius:18px;padding:26px}
+.lcard h1{margin:0 0 4px;font-size:22px}
+.lcard p{margin:0 0 16px;color:var(--mut);font-size:14px}
+.lcard input{width:100%;background:#1f1f1f;border:1px solid var(--line);color:var(--txt);border-radius:10px;padding:12px;margin-bottom:10px;font-size:15px}
+.lcard button{width:100%;border:0;border-radius:10px;padding:12px;font-size:15px;cursor:pointer;margin-top:4px}
+#lgo{background:var(--acc);color:#fff;font-weight:600}
+#lnew{background:transparent;color:var(--mut)}
+#lmsg{font-size:13px;color:#ff9c9c;min-height:18px;margin-top:8px}
+#lmsg.ok{color:#8fe3c4}
+#app{display:flex;height:100dvh}
+aside{width:270px;background:var(--side);display:flex;flex-direction:column;padding:10px;gap:8px}
+.btn{background:transparent;border:1px solid var(--line);color:var(--txt);padding:10px 12px;border-radius:10px;cursor:pointer;text-align:left;font-size:14px;text-decoration:none;display:block}
+.btn:hover{background:#2a2a2a}
+.ghost{border-color:transparent}
+.buy{background:var(--acc);border-color:var(--acc);font-weight:600;text-align:center;color:#fff}
+.buy:hover{background:#0e8c6c}
+#chatList{flex:1;overflow:auto;display:flex;flex-direction:column;gap:2px}
+.ci{display:flex;align-items:center;justify-content:space-between;padding:9px 10px;border-radius:8px;cursor:pointer;font-size:14px;color:#d6d6d6}
+.ci:hover,.ci.on{background:#2a2a2a}
+.ci span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;flex:1}
+.ci i{font-style:normal;color:var(--mut);padding:0 4px}
+.ci i:hover{color:#ff6b6b}
+main{flex:1;display:flex;flex-direction:column;min-width:0}
+header{display:flex;gap:8px;align-items:center;justify-content:center;padding:10px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+#menu{display:none;background:var(--box);border:0;color:var(--txt);border-radius:9px;padding:8px 11px;font-size:16px;cursor:pointer}
+.seg{display:flex;background:var(--box);border-radius:12px;padding:3px}
+.seg button{background:transparent;border:0;color:var(--mut);padding:8px 12px;border-radius:9px;cursor:pointer;font-size:14px}
+.seg button.on{background:#444;color:#fff}
+select{background:var(--box);color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:7px}
+#top-buy{text-decoration:none;color:#fff;background:var(--acc);padding:7px 11px;border-radius:9px;font-size:13px;font-weight:600}
+#msgs{flex:1;overflow:auto;padding:16px 0}
+.row{max-width:760px;margin:0 auto;padding:8px 14px;display:flex}
+.row.u{justify-content:flex-end}
+.b{padding:11px 15px;border-radius:16px;line-height:1.55;font-size:15px;word-wrap:break-word;overflow-wrap:anywhere;max-width:100%}
+.u .b{background:var(--user);max-width:85%}
+.a .b{background:transparent;padding-left:0}
+.b img{max-width:100%;border-radius:12px;display:block;margin-top:6px}
+.b pre{background:#111;padding:12px;border-radius:10px;overflow:auto;font-size:13px}
+.b code{background:#111;padding:1px 5px;border-radius:5px}
+.b pre code{padding:0;background:none}
+.sys .b{color:var(--mut);font-size:13px;font-style:italic}
+.empty{max-width:760px;margin:10vh auto;text-align:center;color:var(--mut);padding:0 16px}
+.empty h1{color:var(--txt);font-weight:600}
+footer{padding:8px 12px calc(12px + env(safe-area-inset-bottom))}
+.box{max-width:760px;margin:0 auto;background:var(--box);border-radius:24px;display:flex;align-items:flex-end;padding:8px 8px 8px 16px;gap:8px}
+textarea{flex:1;background:transparent;border:0;outline:none;color:var(--txt);font-size:16px;resize:none;max-height:180px;padding:8px 0;font-family:inherit}
+#send{background:#fff;color:#000;border:0;border-radius:50%;width:36px;height:36px;cursor:pointer;font-size:16px;flex:none}
+#send:disabled{opacity:.35;cursor:default}
+#attach{background:none;border:0;color:var(--mut);font-size:20px;cursor:pointer;padding:6px 0;flex:none}
+#ref{align-items:center;gap:6px;color:var(--mut);flex:none}
+#ref img{height:34px;border-radius:6px}
+.hint{max-width:760px;margin:6px auto 0;text-align:center;color:var(--mut);font-size:12px}
+.dots{color:var(--mut)}
+#modal{position:fixed;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;z-index:9}
+.card{background:#2a2a2a;border-radius:16px;padding:20px;width:min(560px,92vw);max-height:80vh;overflow:auto}
+.card h3{margin:0 0 6px}
+.card p{color:var(--mut);font-size:13px;margin:0 0 12px}
+.mi{display:flex;gap:8px;align-items:center;background:#333;border-radius:8px;padding:8px 10px;margin:6px 0;font-size:14px}
+.mi span{flex:1}
+.mi button{background:none;border:0;color:#ff8a8a;cursor:pointer}
+.add{display:flex;gap:8px;margin-top:10px}
+.add input{flex:1;background:#1f1f1f;border:1px solid var(--line);color:var(--txt);border-radius:8px;padding:9px}
+.add button,.card .close{background:var(--acc);border:0;color:#fff;border-radius:8px;padding:9px 14px;cursor:pointer}
+.card .close{background:#444;margin-top:14px}
+@media(max-width:760px){
+  aside{position:fixed;inset:0 auto 0 0;width:82vw;max-width:300px;z-index:8;transform:translateX(-105%);transition:transform .2s}
+  aside.open{transform:none;box-shadow:0 0 0 100vmax rgba(0,0,0,.55)}
+  #menu{display:block}
+}
+</style>
+</head>
+<body>
+
+<div id="login">
+  <div class="lcard">
+    <h1>Chat IA</h1>
+    <p>Entre para usar o chat de texto e imagem.</p>
+    <input id="lemail" type="email" placeholder="E-mail" autocomplete="username">
+    <input id="lpass" type="password" placeholder="Senha (mínimo 6 caracteres)" autocomplete="current-password">
+    <button id="lgo">Entrar</button>
+    <button id="lnew">Criar conta (primeiro acesso)</button>
+    <div id="lmsg"></div>
+  </div>
+</div>
+
+<div id="app" hidden>
+  <aside id="side">
+    <button class="btn" id="newChat">＋ Novo chat</button>
+    <div id="chatList"></div>
+    <button class="btn ghost" id="memBtn">🧠 Memória <span id="memCount"></span></button>
+    <a class="btn buy" href="https://openrouter.ai/settings/credits" target="_blank" rel="noopener noreferrer">💳 Comprar créditos</a>
+    <button class="btn ghost" id="logout">Sair</button>
+  </aside>
+  <main>
+    <header>
+      <button id="menu" title="Conversas">☰</button>
+      <div class="seg">
+        <button id="mText" class="on">💬 Texto</button>
+        <button id="mImg">🎨 Imagem</button>
+      </div>
+      <select id="size" hidden>
+        <option value="1:1" selected>Quadrada 1:1</option>
+        <option value="16:9">Paisagem 16:9</option>
+        <option value="9:16">Retrato 9:16</option>
+        <option value="4:3">4:3</option>
+        <option value="3:4">3:4</option>
+      </select>
+      <a id="top-buy" href="https://openrouter.ai/settings/credits" target="_blank" rel="noopener noreferrer">💳 Créditos</a>
+    </header>
+    <div id="msgs"></div>
+    <footer>
+      <div class="box">
+        <button id="attach" title="Anexar imagem para editar" hidden>📎</button>
+        <input type="file" id="file" accept="image/*" hidden>
+        <span id="ref" style="display:none"><img id="refImg" alt=""><b id="refX" style="cursor:pointer">✕</b></span>
+        <textarea id="inp" rows="1" placeholder="Envie uma mensagem…"></textarea>
+        <button id="send" title="Enviar">➤</button>
+      </div>
+      <div class="hint" id="hint"></div>
+    </footer>
+  </main>
+</div>
+
+<div id="modal" hidden>
+  <div class="card">
+    <h3>🧠 Memória</h3>
+    <p>O que está aqui o Dolphin lembra em <b>todas</b> as conversas. Você também pode escrever no chat: <i>"lembre que meu nome é Thiago"</i> ou <i>"esqueça tudo"</i>.</p>
+    <div id="memList"></div>
+    <div class="add"><input id="memIn" placeholder="Ex.: Prefiro respostas curtas"><button id="memAdd">Adicionar</button></div>
+    <button class="close" id="memClose">Fechar</button>
+  </div>
+</div>
+
+<script>
+(function(){
+  var SUPA_URL = 'https://pdjzxyiwjppnegijhefp.supabase.co';
+  var SUPA_KEY = 'sb_publishable_cCNhTM-j60AEvOP6zHjzVQ_wE9GaxCE';
+  var sb = supabase.createClient(SUPA_URL, SUPA_KEY);
+  var $ = function(i){ return document.getElementById(i); };
+  var mode = 'text', cur = null, busy = false, chats = [], memory = [], refData = null, user = null;
+
+  function esc(s){ return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+  function md(s){
+    var parts = String(s).split('```'), out = '';
+    for (var i = 0; i < parts.length; i++){
+      if (i % 2){ out += '<pre><code>' + esc(parts[i].replace(/^[a-zA-Z0-9]*\n/, '')) + '</code></pre>'; }
+      else { out += esc(parts[i]).replace(/`([^`\n]+)`/g,'<code>$1</code>').replace(/\*\*([^*\n]+)\*\*/g,'<b>$1</b>').replace(/\n/g,'<br>'); }
+    }
+    return out;
+  }
+  function scrollEnd(){ var m = $('msgs'); m.scrollTop = m.scrollHeight; }
+  function addMsg(role, html, cls){
+    var m = $('msgs');
+    if (m.querySelector('.empty')) m.innerHTML = '';
+    var r = document.createElement('div');
+    r.className = 'row ' + (role === 'user' ? 'u' : 'a') + (cls ? ' ' + cls : '');
+    r.innerHTML = '<div class="b">' + html + '</div>';
+    m.appendChild(r); scrollEnd(); return r;
+  }
+  function empty(){
+    $('msgs').innerHTML = '<div class="empty"><h1>Como posso ajudar?</h1><p>Escolha acima: <b>Texto</b> (Dolphin) ou <b>Imagem</b> (FLUX). Suas conversas ficam salvas e aparecem em qualquer aparelho.</p></div>';
+  }
+  function imgUrl(path){
+    return sb.storage.from('imagens').createSignedUrl(path, 3600).then(function(r){ return r.data ? r.data.signedUrl : ''; });
+  }
+
+  function lmsg(t, ok){ $('lmsg').textContent = t || ''; $('lmsg').className = ok ? 'ok' : ''; }
+  function tr(m){
+    if (/Invalid login/i.test(m)) return 'E-mail ou senha incorretos (ou o e-mail ainda não foi confirmado).';
+    if (/Email not confirmed/i.test(m)) return 'Confirme o e-mail pelo link que enviamos e tente de novo.';
+    if (/already registered/i.test(m)) return 'Este e-mail já tem conta. Use Entrar.';
+    if (/Password should be/i.test(m)) return 'A senha precisa ter pelo menos 6 caracteres.';
+    if (/rate limit/i.test(m)) return 'Muitas tentativas. Espere alguns minutos.';
+    return m;
+  }
+  $('lgo').onclick = function(){
+    lmsg('Entrando…', true);
+    sb.auth.signInWithPassword({email:$('lemail').value.trim(), password:$('lpass').value}).then(function(r){
+      if (r.error) lmsg(tr(r.error.message)); else lmsg('');
+    });
+  };
+  $('lnew').onclick = function(){
+    lmsg('Criando conta…', true);
+    sb.auth.signUp({email:$('lemail').value.trim(), password:$('lpass').value}).then(function(r){
+      if (r.error) return lmsg(tr(r.error.message));
+      if (r.data && r.data.session) lmsg('');
+      else lmsg('Conta criada! Abra o link de confirmação enviado ao seu e-mail e depois volte aqui e clique em Entrar.', true);
+    });
+  };
+  $('lpass').addEventListener('keydown', function(e){ if (e.key === 'Enter') $('lgo').click(); });
+  $('logout').onclick = function(){ sb.auth.signOut(); };
+
+  sb.auth.onAuthStateChange(function(ev, session){
+    if (session && session.user){
+      if (user && user.id === session.user.id) return;
+      user = session.user;
+      $('login').hidden = true; $('app').hidden = false;
+      setMode('text'); empty(); cur = null; refresh();
+    } else {
+      user = null; $('app').hidden = true; $('login').hidden = false;
+    }
+  });
+
+  function refresh(){
+    return Promise.all([
+      sb.from('chats').select('id,title,updated_at').order('updated_at', {ascending:false}),
+      sb.from('memories').select('id,text').order('id')
+    ]).then(function(rs){
+      if (rs[0].error) { $('hint').textContent = 'Sem permissão ou sem conexão: ' + rs[0].error.message; return; }
+      chats = rs[0].data || []; memory = rs[1].data || [];
+      $('memCount').textContent = memory.length ? '(' + memory.length + ')' : '';
+      var l = $('chatList'); l.innerHTML = '';
+      chats.forEach(function(c){
+        var e = document.createElement('div');
+        e.className = 'ci' + (c.id === cur ? ' on' : '');
+        e.innerHTML = '<span>' + esc(c.title) + '</span><i title="Apagar">✕</i>';
+        e.onclick = function(){ openChat(c.id); $('side').classList.remove('open'); };
+        e.querySelector('i').onclick = function(ev){
+          ev.stopPropagation();
+          if (!confirm('Apagar esta conversa?')) return;
+          sb.from('chats').delete().eq('id', c.id).then(function(){
+            if (cur === c.id){ cur = null; empty(); }
+            refresh();
+          });
+        };
+        l.appendChild(e);
+      });
+    });
+  }
+  function openChat(id){
+    cur = id;
+    sb.from('messages').select('role,content,mode,image_path').eq('chat_id', id).order('created_at').order('id').then(function(r){
+      var ms = r.data || [];
+      $('msgs').innerHTML = '';
+      if (!ms.length) { empty(); refresh(); return; }
+      Promise.all(ms.map(function(m){ return m.image_path ? imgUrl(m.image_path) : Promise.resolve(null); })).then(function(urls){
+        ms.forEach(function(m, i){
+          if (m.role === 'user') addMsg('user', esc(m.content).replace(/\n/g,'<br>'));
+          else if (m.image_path) addMsg('assistant', '<img src="' + urls[i] + '">');
+          else addMsg('assistant', md(m.content));
+        });
+        scrollEnd(); refresh();
+      });
+    });
+  }
+  function newChatId(){
+    return sb.from('chats').insert({}).select('id').single().then(function(r){
+      if (r.error) throw new Error(r.error.message);
+      return r.data.id;
+    });
+  }
+
+  function setRef(d){ refData = d; $('ref').style.display = d ? 'flex' : 'none'; if (d) $('refImg').src = d; }
+  $('attach').onclick = function(){ $('file').click(); };
+  $('refX').onclick = function(){ setRef(null); };
+  $('file').onchange = function(){
+    var f = this.files[0]; this.value = ''; if (!f) return;
+    var rd = new FileReader();
+    rd.onload = function(){
+      var im = new Image();
+      im.onload = function(){
+        var s = Math.min(1, 1024 / Math.max(im.width, im.height));
+        var c = document.createElement('canvas'); c.width = Math.round(im.width * s); c.height = Math.round(im.height * s);
+        c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+        setRef(c.toDataURL('image/jpeg', 0.9));
+      };
+      im.src = rd.result;
+    };
+    rd.readAsDataURL(f);
+  };
+  function setMode(x){
+    mode = x;
+    $('mText').className = x === 'text' ? 'on' : '';
+    $('mImg').className = x === 'image' ? 'on' : '';
+    $('size').hidden = x !== 'image';
+    $('attach').hidden = x !== 'image';
+    if (x !== 'image') setRef(null);
+    $('inp').placeholder = x === 'text' ? 'Envie uma mensagem…' : 'Descreva a imagem (em inglês costuma sair melhor)…';
+    $('hint').textContent = x === 'text'
+      ? 'Dolphin 24B na nuvem — usa seus créditos do OpenRouter (centavos por conversa).'
+      : 'FLUX na nuvem (cerca de R$ 0,08 por imagem). Use 📎 para anexar uma foto e editar.';
+  }
+  $('mText').onclick = function(){ setMode('text'); };
+  $('mImg').onclick = function(){ setMode('image'); };
+  $('menu').onclick = function(){ $('side').classList.toggle('open'); };
+  $('newChat').onclick = function(){ cur = null; empty(); refresh(); $('side').classList.remove('open'); $('inp').focus(); };
+
+  function drawMem(){
+    var l = $('memList'); l.innerHTML = '';
+    if (!memory.length) l.innerHTML = '<div class="mi"><span style="color:#9b9b9b">Nada salvo ainda.</span></div>';
+    memory.forEach(function(x){
+      var e = document.createElement('div'); e.className = 'mi';
+      e.innerHTML = '<span>' + esc(x.text) + '</span><button title="Apagar">✕</button>';
+      e.querySelector('button').onclick = function(){
+        sb.from('memories').delete().eq('id', x.id).then(function(){ return refresh(); }).then(drawMem);
+      };
+      l.appendChild(e);
+    });
+  }
+  $('memBtn').onclick = function(){ drawMem(); $('modal').hidden = false; $('side').classList.remove('open'); };
+  $('memClose').onclick = function(){ $('modal').hidden = true; };
+  $('memAdd').onclick = function(){
+    var t = $('memIn').value.trim(); if (!t) return;
+    sb.from('memories').insert({text:t}).then(function(){ $('memIn').value = ''; return refresh(); }).then(drawMem);
+  };
+  function memCommand(t){
+    var m = t.match(/^\s*(?:lembre(?:-se)?|memorize|guarde)(?:\s+que|:)?\s+(.+)$/i);
+    if (m) return sb.from('memories').insert({text:m[1]}).then(function(){ return '🧠 Anotado: ' + m[1]; });
+    if (/^\s*esque[cç]a\s+(tudo|a\s+mem[oó]ria)/i.test(t)) return sb.from('memories').delete().gt('id', 0).then(function(){ return '🧠 Memória apagada.'; });
+    return null;
+  }
+
+  function thinking(txt){
+    var r = addMsg('assistant', '<span class="dots">' + txt + '</span>');
+    var t0 = Date.now();
+    var iv = setInterval(function(){ r.querySelector('.dots').textContent = txt + ' ' + Math.round((Date.now() - t0) / 1000) + 's'; }, 1000);
+    return {done:function(){ clearInterval(iv); r.remove(); }};
+  }
+  function send(){
+    var t = $('inp').value.trim();
+    if (!t || busy) return;
+    $('inp').value = ''; $('inp').style.height = 'auto';
+    if (mode === 'text'){
+      var mc = memCommand(t);
+      if (mc){
+        addMsg('user', esc(t));
+        mc.then(function(s){ addMsg('assistant', esc(s), 'sys'); refresh(); });
+        return;
+      }
+    }
+    busy = true; $('send').disabled = true;
+    addMsg('user', esc(t).replace(/\n/g,'<br>'));
+    var th = thinking(mode === 'text' ? 'Dolphin pensando…' : 'Gerando imagem…');
+    var rf = refData; setRef(null);
+    var m = mode;
+    var idp = cur ? Promise.resolve(cur) : newChatId().then(function(id){ cur = id; return id; });
+    idp.then(function(id){
+      return sb.functions.invoke('chat', {body:{action:m, chat_id:id, text:t, size:$('size').value, ref:rf}});
+    }).then(function(r){
+      th.done();
+      var d = r.data;
+      if (r.error && !d) { addMsg('assistant', '⚠️ ' + esc(r.error.message || 'Falha de conexão'), 'sys'); return; }
+      if (!d || !d.ok) { addMsg('assistant', '⚠️ ' + esc((d && d.error) || 'Falha'), 'sys'); return; }
+      if (m === 'text') addMsg('assistant', md(d.reply));
+      else return imgUrl(d.image_path).then(function(u){ addMsg('assistant', '<img src="' + u + '">'); });
+    }).catch(function(e){ try{th.done();}catch(x){} addMsg('assistant', '⚠️ Erro: ' + esc(e.message), 'sys'); })
+      .then(function(){ busy = false; $('send').disabled = false; refresh(); });
+  }
+  $('send').onclick = send;
+  $('inp').addEventListener('keydown', function(e){ if (e.key === 'Enter' && !e.shiftKey && !('ontouchstart' in window)){ e.preventDefault(); send(); } });
+  $('inp').addEventListener('input', function(){ this.style.height = 'auto'; this.style.height = Math.min(this.scrollHeight, 180) + 'px'; });
+})();
+</script>
+</body>
+</html>
