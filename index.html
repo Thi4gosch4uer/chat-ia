@@ -114,7 +114,8 @@ textarea{flex:1;background:transparent;border:0;outline:none;color:var(--txt);fo
         <button id="mGpu">🔓 Sem filtro</button>
       </div>
       <select id="size" hidden>
-        <option value="1:1" selected>Quadrada 1:1</option>
+        <option value="auto" selected>Auto (orientação automática)</option>
+        <option value="1:1">Quadrada 1:1</option>
         <option value="16:9">Paisagem 16:9</option>
         <option value="9:16">Retrato 9:16</option>
         <option value="4:3">4:3</option>
@@ -152,7 +153,7 @@ textarea{flex:1;background:transparent;border:0;outline:none;color:var(--txt);fo
   var SUPA_KEY = 'sb_publishable_cCNhTM-j60AEvOP6zHjzVQ_wE9GaxCE';
   var sb = supabase.createClient(SUPA_URL, SUPA_KEY);
   var $ = function(i){ return document.getElementById(i); };
-  var mode = 'text', cur = null, busy = false, chats = [], memory = [], refData = null, user = null;
+  var refRatio = '1:1', mode = 'text', cur = null, busy = false, chats = [], memory = [], refData = null, user = null;
 
   function esc(s){ return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
   function md(s){
@@ -265,6 +266,11 @@ textarea{flex:1;background:transparent;border:0;outline:none;color:var(--txt);fo
     });
   }
 
+  function nearestRatio(w, h){
+    var o = {'1:1':1,'16:9':16/9,'9:16':9/16,'4:3':4/3,'3:4':3/4}, best = '1:1', bd = 1e9, r = w / h;
+    for (var k in o){ var d = Math.abs(Math.log(r / o[k])); if (d < bd){ bd = d; best = k; } }
+    return best;
+  }
   function setRef(d){ refData = d; $('ref').style.display = d ? 'flex' : 'none'; if (d) $('refImg').src = d; }
   $('attach').onclick = function(){ $('file').click(); };
   $('refX').onclick = function(){ setRef(null); };
@@ -277,6 +283,7 @@ textarea{flex:1;background:transparent;border:0;outline:none;color:var(--txt);fo
         var s = Math.min(1, 1024 / Math.max(im.width, im.height));
         var c = document.createElement('canvas'); c.width = Math.round(im.width * s); c.height = Math.round(im.height * s);
         c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+        refRatio = nearestRatio(im.width, im.height);
         setRef(c.toDataURL('image/jpeg', 0.9));
       };
       im.src = rd.result;
@@ -291,7 +298,7 @@ textarea{flex:1;background:transparent;border:0;outline:none;color:var(--txt);fo
     $('size').hidden = x === 'text';
     $('attach').hidden = x === 'text';
     if (x === 'text') setRef(null);
-    $('inp').placeholder = x === 'text' ? 'Envie uma mensagem…' : 'Descreva a imagem (em inglês costuma sair melhor)…';
+    $('inp').placeholder = x === 'text' ? 'Envie uma mensagem…' : 'Descreva a imagem (pode ser em português)…';
     $('hint').textContent = x === 'text'
       ? 'Dolphin 24B na nuvem — usa seus créditos do OpenRouter (centavos por conversa).'
       : x === 'gpu' ? 'Verificando a GPU grátis…'
@@ -363,14 +370,14 @@ textarea{flex:1;background:transparent;border:0;outline:none;color:var(--txt);fo
     var m = mode;
     var idp = cur ? Promise.resolve(cur) : newChatId().then(function(id){ cur = id; return id; });
     idp.then(function(id){
-      return sb.functions.invoke('chat', {body:{action:(m === 'gpu' ? 'image_gpu' : m), chat_id:id, text:t, size:$('size').value, ref:rf}});
+      return sb.functions.invoke('chat', {body:{action:(m === 'gpu' ? 'image_gpu' : m), chat_id:id, text:t, size:(($('size').value === 'auto' && rf) ? refRatio : $('size').value), ref:rf}});
     }).then(function(r){
       th.done();
       var d = r.data;
       if (r.error && !d) { addMsg('assistant', '⚠️ ' + esc(r.error.message || 'Falha de conexão'), 'sys'); return; }
       if (!d || !d.ok) { addMsg('assistant', '⚠️ ' + esc((d && d.error) || 'Falha'), 'sys'); return; }
       if (m === 'text') addMsg('assistant', md(d.reply));
-      else return imgUrl(d.image_path).then(function(u){ addMsg('assistant', '<img src="' + u + '">'); });
+      else return imgUrl(d.image_path).then(function(u){ addMsg('assistant', '<img src="' + u + '">'); if (d.prompt) addMsg('assistant', 'Prompt usado: ' + esc(d.prompt) + ' · ' + esc(d.ratio || ''), 'sys'); });
     }).catch(function(e){ try{th.done();}catch(x){} addMsg('assistant', '⚠️ Erro: ' + esc(e.message), 'sys'); })
       .then(function(){ busy = false; $('send').disabled = false; refresh(); });
   }
