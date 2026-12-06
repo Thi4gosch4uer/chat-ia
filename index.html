@@ -111,6 +111,7 @@ textarea{flex:1;background:transparent;border:0;outline:none;color:var(--txt);fo
       <div class="seg">
         <button id="mText" class="on">💬 Texto</button>
         <button id="mImg">🎨 Imagem</button>
+        <button id="mGpu">🔓 Sem filtro</button>
       </div>
       <select id="size" hidden>
         <option value="1:1" selected>Quadrada 1:1</option>
@@ -286,16 +287,29 @@ textarea{flex:1;background:transparent;border:0;outline:none;color:var(--txt);fo
     mode = x;
     $('mText').className = x === 'text' ? 'on' : '';
     $('mImg').className = x === 'image' ? 'on' : '';
-    $('size').hidden = x !== 'image';
-    $('attach').hidden = x !== 'image';
-    if (x !== 'image') setRef(null);
+    $('mGpu').className = x === 'gpu' ? 'on' : '';
+    $('size').hidden = x === 'text';
+    $('attach').hidden = x === 'text';
+    if (x === 'text') setRef(null);
     $('inp').placeholder = x === 'text' ? 'Envie uma mensagem…' : 'Descreva a imagem (em inglês costuma sair melhor)…';
     $('hint').textContent = x === 'text'
       ? 'Dolphin 24B na nuvem — usa seus créditos do OpenRouter (centavos por conversa).'
+      : x === 'gpu' ? 'Verificando a GPU grátis…'
       : 'FLUX na nuvem (cerca de R$ 0,08 por imagem). Use 📎 para anexar uma foto e editar.';
+    if (x === 'gpu') checkGpu();
+  }
+  function checkGpu(){
+    sb.functions.invoke('chat', {body:{action:'gpu_status'}}).then(function(r){
+      if (mode !== 'gpu') return;
+      var d = r.data;
+      $('hint').textContent = d && d.online
+        ? '🔓 GPU grátis ligada — SDXL sem filtro de provedor (10 a 40 s por imagem). 📎 edita uma foto.'
+        : '⚠️ GPU desligada. Abra o notebook no Kaggle e clique em Run All (Executar tudo).';
+    });
   }
   $('mText').onclick = function(){ setMode('text'); };
   $('mImg').onclick = function(){ setMode('image'); };
+  $('mGpu').onclick = function(){ setMode('gpu'); };
   $('menu').onclick = function(){ $('side').classList.toggle('open'); };
   $('newChat').onclick = function(){ cur = null; empty(); refresh(); $('side').classList.remove('open'); $('inp').focus(); };
 
@@ -349,7 +363,7 @@ textarea{flex:1;background:transparent;border:0;outline:none;color:var(--txt);fo
     var m = mode;
     var idp = cur ? Promise.resolve(cur) : newChatId().then(function(id){ cur = id; return id; });
     idp.then(function(id){
-      return sb.functions.invoke('chat', {body:{action:m, chat_id:id, text:t, size:$('size').value, ref:rf}});
+      return sb.functions.invoke('chat', {body:{action:(m === 'gpu' ? 'image_gpu' : m), chat_id:id, text:t, size:$('size').value, ref:rf}});
     }).then(function(r){
       th.done();
       var d = r.data;
