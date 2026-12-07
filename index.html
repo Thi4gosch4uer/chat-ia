@@ -49,6 +49,7 @@ select{background:var(--box);color:var(--txt);border:1px solid var(--line);borde
 .u .b{background:var(--user);max-width:85%}
 .a .b{background:transparent;padding-left:0}
 .b img{max-width:100%;border-radius:12px;display:block;margin-top:6px}
+.b video{max-width:100%;border-radius:12px;display:block;margin-top:6px}
 .b pre{background:#111;padding:12px;border-radius:10px;overflow:auto;font-size:13px}
 .b code{background:#111;padding:1px 5px;border-radius:5px}
 .b pre code{padding:0;background:none}
@@ -112,6 +113,7 @@ textarea{flex:1;background:transparent;border:0;outline:none;color:var(--txt);fo
         <button id="mText" class="on">💬 Texto</button>
         <button id="mImg">🎨 Imagem</button>
         <button id="mGpu">🔓 Sem filtro</button>
+        <button id="mVid">🎬 Vídeo</button>
       </div>
       <select id="size" hidden>
         <option value="auto" selected>Auto (orientação automática)</option>
@@ -175,6 +177,9 @@ textarea{flex:1;background:transparent;border:0;outline:none;color:var(--txt);fo
   }
   function empty(){
     $('msgs').innerHTML = '<div class="empty"><h1>Como posso ajudar?</h1><p>Escolha acima: <b>Texto</b> (Dolphin) ou <b>Imagem</b> (FLUX). Suas conversas ficam salvas e aparecem em qualquer aparelho.</p></div>';
+  }
+  function mediaHtml(path, url){
+    return /\.mp4$/i.test(path) ? '<video src="' + url + '" controls loop playsinline preload="metadata"></video>' : '<img src="' + url + '">';
   }
   function imgUrl(path){
     return sb.storage.from('imagens').createSignedUrl(path, 3600).then(function(r){ return r.data ? r.data.signedUrl : ''; });
@@ -252,7 +257,7 @@ textarea{flex:1;background:transparent;border:0;outline:none;color:var(--txt);fo
       Promise.all(ms.map(function(m){ return m.image_path ? imgUrl(m.image_path) : Promise.resolve(null); })).then(function(urls){
         ms.forEach(function(m, i){
           if (m.role === 'user') addMsg('user', esc(m.content).replace(/\n/g,'<br>'));
-          else if (m.image_path) addMsg('assistant', '<img src="' + urls[i] + '">');
+          else if (m.image_path) addMsg('assistant', mediaHtml(m.image_path, urls[i]));
           else addMsg('assistant', md(m.content));
         });
         scrollEnd(); refresh();
@@ -295,28 +300,30 @@ textarea{flex:1;background:transparent;border:0;outline:none;color:var(--txt);fo
     $('mText').className = x === 'text' ? 'on' : '';
     $('mImg').className = x === 'image' ? 'on' : '';
     $('mGpu').className = x === 'gpu' ? 'on' : '';
+    $('mVid').className = x === 'video' ? 'on' : '';
     $('size').hidden = x === 'text';
     $('attach').hidden = x === 'text';
     if (x === 'text') setRef(null);
-    $('inp').placeholder = x === 'text' ? 'Envie uma mensagem…' : 'Descreva a imagem (pode ser em português)…';
+    $('inp').placeholder = x === 'text' ? 'Envie uma mensagem…' : x === 'video' ? 'Descreva o vídeo (ou anexe uma foto 📎 para animá-la)…' : 'Descreva a imagem (pode ser em português)…';
     $('hint').textContent = x === 'text'
       ? 'Dolphin 24B na nuvem — usa seus créditos do OpenRouter (centavos por conversa).'
-      : x === 'gpu' ? 'Verificando a GPU grátis…'
+      : (x === 'gpu' || x === 'video') ? 'Verificando a GPU grátis…'
       : 'FLUX na nuvem (cerca de R$ 0,08 por imagem). Use 📎 para anexar uma foto e editar.';
-    if (x === 'gpu') checkGpu();
+    if (x === 'gpu' || x === 'video') checkGpu();
   }
   function checkGpu(){
     sb.functions.invoke('chat', {body:{action:'gpu_status'}}).then(function(r){
-      if (mode !== 'gpu') return;
+      if (mode !== 'gpu' && mode !== 'video') return;
       var d = r.data;
       $('hint').textContent = d && d.online
-        ? '🔓 GPU grátis ligada — SDXL sem filtro de provedor (10 a 40 s por imagem). 📎 edita uma foto.'
-        : '⚠️ GPU desligada. Abra o notebook no Kaggle e clique em Run All (Executar tudo).';
+        ? (mode === 'video' ? '🎬 GPU grátis ligada — vídeo curto (~4 s) leva alguns minutos. 📎 anima uma foto.' : '🔓 GPU grátis ligada — Z-Image sem filtro de provedor (30 a 90 s por imagem). 📎 edita uma foto.')
+        : '⚠️ GPU desligada. Abra o notebook no Google Colab e rode a célula.';
     });
   }
   $('mText').onclick = function(){ setMode('text'); };
   $('mImg').onclick = function(){ setMode('image'); };
   $('mGpu').onclick = function(){ setMode('gpu'); };
+  $('mVid').onclick = function(){ setMode('video'); };
   $('menu').onclick = function(){ $('side').classList.toggle('open'); };
   $('newChat').onclick = function(){ cur = null; empty(); refresh(); $('side').classList.remove('open'); $('inp').focus(); };
 
@@ -351,6 +358,23 @@ textarea{flex:1;background:transparent;border:0;outline:none;color:var(--txt);fo
     var iv = setInterval(function(){ r.querySelector('.dots').textContent = txt + ' ' + Math.round((Date.now() - t0) / 1000) + 's'; }, 1000);
     return {done:function(){ clearInterval(iv); r.remove(); }};
   }
+  function waitVideo(d){
+    if (d.prompt) addMsg('assistant', 'Prompt usado: ' + esc(d.prompt) + ' · ' + esc(d.ratio || ''), 'sys');
+    var th2 = thinking('Gerando vídeo (leva alguns minutos, pode deixar a tela aberta)…');
+    return new Promise(function(resolve){
+      var tries = 0;
+      (function poll(){
+        tries++;
+        sb.functions.invoke('chat', {body:{action:'video_status', job_id:d.job_id}}).then(function(r){
+          var s = r.data;
+          if (s && s.ok && s.status === 'done'){ th2.done(); imgUrl(s.image_path).then(function(u){ addMsg('assistant', mediaHtml(s.image_path, u)); resolve(); }); return; }
+          if (s && s.ok && s.status === 'error'){ th2.done(); addMsg('assistant', '⚠️ ' + esc(s.error || 'Falha ao gerar o vídeo'), 'sys'); resolve(); return; }
+          if (tries > 360){ th2.done(); addMsg('assistant', '⚠️ O vídeo está demorando demais. Abra a conversa de novo mais tarde para ver se ele chegou.', 'sys'); resolve(); return; }
+          setTimeout(poll, 5000);
+        }).catch(function(){ if (tries > 360){ th2.done(); resolve(); } else setTimeout(poll, 5000); });
+      })();
+    });
+  }
   function send(){
     var t = $('inp').value.trim();
     if (!t || busy) return;
@@ -365,17 +389,18 @@ textarea{flex:1;background:transparent;border:0;outline:none;color:var(--txt);fo
     }
     busy = true; $('send').disabled = true;
     addMsg('user', esc(t).replace(/\n/g,'<br>'));
-    var th = thinking(mode === 'text' ? 'Dolphin pensando…' : 'Gerando imagem…');
+    var th = thinking(mode === 'text' ? 'Dolphin pensando…' : mode === 'video' ? 'Enviando para a GPU…' : 'Gerando imagem…');
     var rf = refData; setRef(null);
     var m = mode;
     var idp = cur ? Promise.resolve(cur) : newChatId().then(function(id){ cur = id; return id; });
     idp.then(function(id){
-      return sb.functions.invoke('chat', {body:{action:(m === 'gpu' ? 'image_gpu' : m), chat_id:id, text:t, size:(($('size').value === 'auto' && rf) ? refRatio : $('size').value), ref:rf}});
+      return sb.functions.invoke('chat', {body:{action:(m === 'gpu' ? 'image_gpu' : m === 'video' ? 'video_gpu' : m), chat_id:id, text:t, size:(($('size').value === 'auto' && rf) ? refRatio : $('size').value), ref:rf}});
     }).then(function(r){
       th.done();
       var d = r.data;
       if (r.error && !d) { addMsg('assistant', '⚠️ ' + esc(r.error.message || 'Falha de conexão'), 'sys'); return; }
       if (!d || !d.ok) { addMsg('assistant', '⚠️ ' + esc((d && d.error) || 'Falha'), 'sys'); return; }
+      if (m === 'video') return waitVideo(d);
       if (m === 'text') addMsg('assistant', md(d.reply));
       else return imgUrl(d.image_path).then(function(u){ addMsg('assistant', '<img src="' + u + '">'); if (d.prompt) addMsg('assistant', 'Prompt usado: ' + esc(d.prompt) + ' · ' + esc(d.ratio || ''), 'sys'); });
     }).catch(function(e){ try{th.done();}catch(x){} addMsg('assistant', '⚠️ Erro: ' + esc(e.message), 'sys'); })
