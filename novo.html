@@ -101,7 +101,7 @@ body.sc #side{transform:translateX(-100%)}body.sc #main{left:0}
 .menu button:hover,.menu button.on{background:var(--pn2)}
 .menu small{display:block;color:var(--mut);font-size:12px;line-height:1.2}.menu hr{border:0;border-top:1px solid var(--bd);margin:5px 0}
 .menu .ic{color:#b9a8ff}.menu .ck{margin-left:auto;color:var(--ac2)}
-.refchip{display:flex;align-items:center;gap:8px;margin:0 6px 6px;font-size:12px;color:var(--mut)}.refchip img{height:44px;border-radius:8px}
+.atts{margin-top:8px;font-size:12px;opacity:.8}.code{position:relative;background:#0b0a14;border:1px solid var(--bd);border-radius:12px;padding:12px;overflow:auto;font:12.5px/1.5 ui-monospace,Consolas,monospace;white-space:pre;margin:8px 0;max-height:420px}.cp{float:right;position:sticky;top:0;background:var(--pn2);color:var(--tx);border:0;border-radius:8px;padding:4px 10px;font-size:11px;cursor:pointer}.refchip{display:flex;align-items:center;gap:8px;margin:0 6px 6px;font-size:12px;color:var(--mut)}.refchip img{height:44px;border-radius:8px}
 /* paineis */
 .card{padding:16px;margin:12px 0;border-radius:var(--r);background:var(--pn);border:1px solid var(--bd)}
 .card h3{margin:0 0 4px;font-size:16px;display:flex;align-items:center;gap:8px}
@@ -244,7 +244,7 @@ function mascot(state){
     <div class="crow"><button class="pill" id="pill"><span id="pillic"></span><span id="pillt">Conversar</span><span data-ic="down" data-sz="sm"></span></button>
      <div class="menu" id="menu"></div>
      <select class="sz" id="sz"><option value="">Formato: auto</option><option value="1:1">Quadrado</option><option value="16:9">Horizontal</option><option value="9:16">Vertical</option><option value="4:3">4:3</option><option value="3:4">3:4</option></select>
-     <button class="iconb" id="attach" title="Anexar foto"><span data-ic="clip"></span></button><input type="file" id="file" accept="image/*" hidden>
+     <button class="iconb" id="attach" title="Anexar arquivos (imagem, documento, código, zip)"><span data-ic="clip"></span></button><input type="file" id="file" multiple hidden>
      <button class="send" id="send" aria-label="Enviar"><span data-ic="send"></span></button></div></div></div>
   </section>
   <section class="view" id="v-voz"><div class="scroll"><div class="wrap">
@@ -409,15 +409,56 @@ function setMode(m){
   $("#pillic").innerHTML=ic(d.i,"sm");$("#pillt").textContent=d.n;$("#in").placeholder=d.ph;
   $$("#menu [data-m]").forEach(b=>b.classList.toggle("on",b.dataset.m===m));
   $("#sz").style.display=(m==="image"||m==="gpu")?"":"none";
-  $("#attach").style.display=(m==="image"||m==="gpu")?"":"none";
-  if(m!=="image"&&m!=="gpu")clearRef();
+  $("#attach").style.display=m==="voice"?"none":"";
+  clearRef();
   renderSug();
   if(!$$("#nav button.on").length||true)$$("#nav button").forEach(b=>b.classList.toggle("on",b.dataset.go==="chat:"+m&&$("#v-chat").classList.contains("on")));
 }
 function renderSug(){const s=$("#sug");if(s)s.innerHTML=(SUG[MODE]||[]).map(t=>`<button>${esc(t)}</button>`).join("");$$("#sug button").forEach(b=>b.onclick=()=>{$("#in").value=b.textContent;$("#in").focus()})}
-function clearRef(){REF=null;$("#ref").innerHTML="";$("#file").value=""}
+let ATT=[];
+function clearRef(){REF=null;ATT=[];$("#ref").innerHTML="";$("#file").value=""}
+function chips(){$("#ref").innerHTML=ATT.map((a,i)=>`<div class="refchip">${a.img?`<img src="${a.img}" alt="">`:"\u{1F4CE}"} <span>${esc(a.name)} · ${esc(a.note)}</span><button class="iconb" data-x="${i}">${ic("x","sm")}</button></div>`).join("");$$("#ref [data-x]").forEach(b=>b.onclick=()=>{ATT.splice(+b.dataset.x,1);chips()})}
+const TXT=/\.(txt|md|csv|tsv|json|jsonl|xml|html?|css|scss|js|mjs|cjs|jsx|ts|tsx|py|java|kt|c|h|cpp|hpp|cs|go|rs|rb|php|sh|bat|cmd|ps1|psm1|sql|yml|yaml|toml|ini|cfg|conf|env|log|vue|svelte|swift|dart|r|lua|pl|gradle|properties|tf|srt|vtt|ipynb|vbs|vba|bas|m|gitignore)$/i;
+const SKIP=/(^|\/)(node_modules|\.git|__pycache__|venv|\.venv|dist|build|\.idea|\.vscode)(\/|$)/;
+const loadLib=u=>new Promise((ok,no)=>{const s=document.createElement("script");s.src=u;s.onload=ok;s.onerror=no;document.head.appendChild(s)});
+const needZip=async()=>{if(!window.JSZip)await loadLib("https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js")};
+async function readZip(f){
+  await needZip();const z=await JSZip.loadAsync(f);
+  const ents=Object.values(z.files).filter(e=>!e.dir&&!SKIP.test(e.name));
+  let out="=== ZIP: "+f.name+" ===\nEstrutura ("+ents.length+" arquivos):\n"+ents.slice(0,250).map(e=>"- "+e.name).join("\n");
+  let used=0,omit=[];const CAP=36000;
+  for(const e of ents){
+    if(!(TXT.test(e.name)||/(^|\/)(Dockerfile|Makefile|LICENSE|README)[^\/]*$/i.test(e.name))){continue}
+    if(e._data&&e._data.uncompressedSize>200000){omit.push(e.name+" (grande)");continue}
+    const t=await e.async("string");
+    if(t.slice(0,3000).includes("\u0000"))continue;
+    if(used+t.length>CAP){omit.push(e.name);continue}
+    used+=t.length;out+="\n\n--- arquivo: "+e.name+" ---\n"+t;
+  }
+  if(omit.length)out+="\n\n(Não coube no limite e foi omitido: "+omit.slice(0,40).join(", ")+")";
+  return out;
+}
+async function readPdf(f){
+  if(!window.pdfjsLib){await loadLib("https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js");pdfjsLib.GlobalWorkerOptions.workerSrc="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js"}
+  const d=await pdfjsLib.getDocument({data:await f.arrayBuffer()}).promise;let t="";
+  for(let i=1;i<=Math.min(d.numPages,40);i++){const p=await d.getPage(i);const c=await p.getTextContent();t+="\n[página "+i+"]\n"+c.items.map(x=>x.str).join(" ")}
+  return "=== ARQUIVO: "+f.name+" ===\n"+(t.trim()||"(PDF sem texto selecionável, provavelmente escaneado)");
+}
+async function readAtt(f){
+  const n=f.name;
+  if(f.type.startsWith("image/"))return{name:n,note:"imagem",img:await shrink(f,1280)};
+  if(/\.zip$/i.test(n))return{name:n,note:"zip",text:await readZip(f)};
+  if(/\.pdf$/i.test(n))return{name:n,note:"PDF",text:await readPdf(f)};
+  if(/\.docx$/i.test(n)){await needZip();const z=await JSZip.loadAsync(f);const x=await z.file("word/document.xml").async("string");return{name:n,note:"Word",text:"=== ARQUIVO: "+n+" ===\n"+x.replace(/<\/w:p>/g,"\n").replace(/<[^>]+>/g,"").replace(/&amp;/g,"&").replace(/&lt;/g,"<").replace(/&gt;/g,">")}}
+  const t=await f.text();if(t.slice(0,3000).includes("\u0000"))throw new Error("bin");
+  return{name:n,note:Math.max(1,Math.round(t.length/1000))+" mil caracteres",text:"=== ARQUIVO: "+n+" ===\n"+t};
+}
+function fmt(s){return String(s).split("```").map((x,i)=>i%2?`<pre class="code"><button class="cp" onclick="navigator.clipboard.writeText(this.nextSibling.textContent);this.textContent='Copiado'">Copiar</button><code>${esc(x.replace(/^[\w+#.-]*\n/,""))}</code></pre>`:esc(x)).join("")}
 $("#attach").onclick=()=>$("#file").click();
-$("#file").onchange=async()=>{const f=$("#file").files[0];if(!f)return;try{REF=await shrink(f);$("#ref").innerHTML=`<div class="refchip"><img src="${REF}" alt=""> <span>Foto anexada para edição</span><button class="iconb" id="rx">${ic("x","sm")}</button></div>`;$("#rx").onclick=clearRef}catch(e){toast("Não consegui abrir essa imagem.")}};
+$("#file").onchange=async()=>{const fs=[...$("#file").files];if(!fs.length)return;
+  if(MODE==="image"||MODE==="gpu"){const f=fs[0];try{REF=await shrink(f);$("#ref").innerHTML=`<div class="refchip"><img src="${REF}" alt=""> <span>Foto anexada para edição</span><button class="iconb" id="rx">${ic("x","sm")}</button></div>`;$("#rx").onclick=clearRef}catch(e){toast("Não consegui abrir essa imagem.")}}
+  else{for(const f of fs){if(ATT.length>=6){toast("No máximo 6 anexos por mensagem.");break}try{ATT.push(await readAtt(f))}catch(e){toast("Não consegui ler "+f.name+" (formato sem texto).")}}chips()}
+  $("#file").value=""};
 $("#in").oninput=()=>{const t=$("#in");t.style.height="auto";t.style.height=Math.min(180,t.scrollHeight)+"px"};
 $("#in").onkeydown=e=>{if(e.key==="Enter"&&!e.shiftKey&&innerWidth>860){e.preventDefault();send()}};
 $("#send").onclick=send;
@@ -463,13 +504,14 @@ async function addMsg(m,opts={}){
     if(t.startsWith("[sem filtro] ")){t=t.slice(13);tag="Sem filtro"}
     if(t.startsWith("[vídeo] ")){t=t.slice(8);tag="Vídeo"}
     if(t.startsWith("[imagem anexada] ")){t=t.slice(17);tag=(tag?tag+" · ":"")+"Foto anexada"}
-    d.className="m u";d.innerHTML=`<div class="bub">${tag?`<span class="tag">${ic("image","sm")}${tag}</span><br>`:""}${esc(t)}</div>`;
+    let ex="";const ka=t.indexOf("\n\n\u27e6ANEXOS\u27e7\n");if(ka>=0){const nm=[...new Set([...t.slice(ka).matchAll(/=== (?:ARQUIVO|ZIP|IMAGEM): (.+?) ===/g)].map(x=>x[1]))];t=t.slice(0,ka);ex=`<div class="atts">\u{1F4CE} ${nm.map(esc).join(" \u00b7 ")}</div>`}
+    d.className="m u";d.innerHTML=`<div class="bub">${tag?`<span class="tag">${ic("image","sm")}${tag}</span><br>`:""}${esc(t)}${ex}</div>`;
   }else if(m.image_path){
     const u=await signed(m.image_path);
     d.className="m a";d.innerHTML=`<div class="av">${mascot("idle")}</div><div class="bub imgm"><img src="${u}" alt="Imagem gerada"><div class="acts"><a class="btn ghost sm" href="${u}" download="imagem.jpg">${ic("dl","sm")} Baixar</a></div></div>`;
     d.querySelector("img").onclick=()=>{$("#lb img").src=u;$("#lb").style.display="grid"};
   }else{
-    d.className="m a"+(opts.error?" e":"");d.innerHTML=`<div class="av">${mascot(opts.error?"wait":"idle")}</div><div class="bub">${esc(m.content)}</div>`;
+    d.className="m a"+(opts.error?" e":"");d.innerHTML=`<div class="av">${mascot(opts.error?"wait":"idle")}</div><div class="bub">${fmt(m.content)}</div>`;
   }
   box.appendChild(d);scrollEnd();return d;
 }
@@ -499,10 +541,10 @@ async function send(){
   const text=$("#in").value.trim();if(!text){return}
   BUSY=true;$("#send").disabled=true;
   try{await ensureChat()}catch(e){toast(e.message);BUSY=false;$("#send").disabled=false;return}
-  const mode=MODE,ref=REF;
+  const mode=MODE,ref=REF,att=ATT.slice();
   $("#in").value="";$("#in").style.height="auto";
   const pre=mode==="gpu"?"[sem filtro] ":"";
-  await addMsg({role:"user",content:pre+(ref?"[imagem anexada] ":"")+text});
+  await addMsg({role:"user",content:pre+(ref?"[imagem anexada] ":"")+text+(att.length?"\n\n\u27e6ANEXOS\u27e7\n"+att.map(a=>"=== ARQUIVO: "+a.name+" ===").join("\n"):"")});
   const ld=loader(mode);
   let r;
   if(mode==="voice"){
@@ -514,6 +556,7 @@ async function send(){
   }else{
     const isT=mode==="text"||mode==="code"||mode==="free";const body={action:isT?"text":mode==="gpu"?"image_gpu":"image",chat_id:CHAT.id,text};
     if(mode==="code")body.model="qwen";if(mode==="free")body.model="dolphin-free";
+    if(isT&&att.length){let at=att.filter(a=>a.text).map(a=>a.text).join("\n\n");if(at.length>48000)at=at.slice(0,48000)+"\n(...cortado por ser muito grande)";body.attach=at;body.images=att.filter(a=>a.img).map(a=>({name:a.name,data:a.img}))}
     if(!isT){body.size=$("#sz").value;if(ref)body.ref=ref}
     r=await invoke("chat",body);
   }
