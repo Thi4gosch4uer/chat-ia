@@ -144,7 +144,7 @@ def edit(r: Req, x_token: str = Header(default="")):
 def idle():
     while True:
         time.sleep(60)
-        if S["pipe"] is not None and time.time() - S["last"] > 900 and not LOCK.locked():
+        if S["pipe"] is not None and time.time() - S["last"] > 60 and not LOCK.locked():
             log("ocioso, liberando a GPU"); unload()
 threading.Thread(target=idle, daemon=True).start()
 
