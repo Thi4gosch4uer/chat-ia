@@ -293,11 +293,13 @@ function mascot(state){
    <div class="card" id="pgout" style="display:none"></div></div></div></section>
   <section class="view" id="v-foto"><div class="scroll"><div class="wrap">
    <div class="card"><h3><span data-ic="image"></span>Editar foto <span class="chip" id="ftchip"><i></i><b>verificando…</b></span></h3>
-   <div class="mut small">Envie uma foto e diga o que mudar (fundo, olho fechado, sorriso, cabelo, roupa, qualquer coisa). A IA muda só o que você pedir e mantém o resto, inclusive o seu rosto. Sem filtro.</div>
+   <div class="mut small">Envie uma foto e diga o que mudar (fundo, olho fechado, sorriso, cabelo, roupa, qualquer coisa). A IA muda só o que você pedir e mantém o resto, inclusive o seu rosto.</div>
    <input type="file" id="ftfile" accept="image/*" class="inp" style="margin-top:10px">
-   <textarea class="inp" id="ftin" rows="3" placeholder="Ex.: Troque o fundo por uma praia ao pôr do sol. Ou: deixe meus olhos fechados. Ou: deixe meu sorriso com os dentes amarelados."></textarea>
+   <textarea class="inp" id="ftin" rows="3" placeholder="Ex.: Coloque barba no meu rosto. Ou: troque minha camiseta por uma regata. Ou: troque o fundo por uma praia."></textarea>
+   <label class="l" style="margin-top:10px">Modo</label>
+   <select class="inp" id="ftm"><option value="cloud" selected>Nuvem: rápido e fiel ao rosto (~20 s)</option><option value="colab">Sem filtro (Colab, mais lento)</option></select>
    <label class="l" style="margin-top:10px">Qualidade</label>
-   <select class="inp" id="ftq"><option value="rapida">Rápida (~1 min)</option><option value="normal" selected>Normal (~2 min)</option><option value="alta">Alta (~4 min)</option></select>
+   <select class="inp" id="ftq"><option value="normal" selected>Normal</option><option value="alta">Alta (melhor fidelidade, mais lento)</option><option value="rapida">Rápida (só Colab)</option></select>
    <div style="display:flex;gap:8px;margin-top:12px"><button class="btn" id="ftgo">Editar foto</button></div></div>
    <div class="card" id="ftout" style="display:none"></div></div></div></section>
   <section class="view" id="v-pcdev"><div class="scroll"><div class="wrap">
@@ -831,28 +833,31 @@ async function pcPoll(){
 
 /* ================= EDITAR FOTO ================= */
 let FT={b64:null,t:null,job:null,last:null};
-async function ftStatus(){try{const r=await invoke("studio",{action:"status"});const c=$("#ftchip");c.classList.toggle("on",!!r.online);c.querySelector("b").textContent=r.online?"Estúdio ligado":"Estúdio desligado (rode o Colab)"}catch(e){}}
+async function ftStatus(){try{const r=await invoke("studio",{action:"status"});const c=$("#ftchip");c.classList.toggle("on",!!r.online);c.querySelector("b").textContent=r.online?"Estúdio (Colab) ligado":"Colab desligado — modo Nuvem funciona"}catch(e){}}
 function ftStart(){ftStatus()}
 function ftShrink(file){return new Promise((res,rej)=>{const u=URL.createObjectURL(file);const im=new Image();im.onload=()=>{const k=Math.min(1,1280/Math.max(im.width,im.height));const c=document.createElement("canvas");c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);c.getContext("2d").drawImage(im,0,0,c.width,c.height);URL.revokeObjectURL(u);res(c.toDataURL("image/jpeg",0.93).split(",")[1])};im.onerror=()=>rej(new Error("Não consegui abrir a imagem"));im.src=u})}
 $("#ftfile").onchange=async e=>{const f=e.target.files[0];if(!f)return;try{FT.b64=await ftShrink(f);FT.last=null;toast("Foto carregada")}catch(x){toast(x.message)}};
 $("#ftgo").onclick=async()=>{
   const ins=$("#ftin").value.trim();if(!FT.b64)return toast("Envie uma foto");if(ins.length<3)return toast("Diga o que mudar");
   const btn=$("#ftgo");btn.disabled=true;
-  const out=$("#ftout");out.style.display="block";out.innerHTML="<div class='mut'>Enviando para o Estúdio…</div>";
+  const out=$("#ftout");out.style.display="block";out.innerHTML="<div class='mut'>Editando…</div>";
   try{
-    const r=await invoke("foto",{action:"edit_start",instruction:ins,image_b64:FT.b64,quality:$("#ftq").value});
+    const r=await invoke("foto",{action:"edit_start",instruction:ins,image_b64:FT.b64,quality:$("#ftq").value,mode:$("#ftm").value});
     if(!r.ok){out.innerHTML=`<div style="color:#fca5a5">${eh(r.error||"Erro")}</div>`;btn.disabled=false;return}
-    FT.job=r.job_id;FT.en=r.prompt;ftPoll();
+    FT.en=r.prompt;if(r.done){FT.last=r.url;btn.disabled=false;ftShow(r.url);return}FT.job=r.job_id;ftPoll();
   }catch(e){out.innerHTML=`<div style="color:#fca5a5">${eh(e.message||e)}</div>`;btn.disabled=false}
 };
+
+function ftShow(url){const out=$("#ftout");out.style.display="block";
+  out.innerHTML=`<img src="${url}" style="max-width:100%;border-radius:12px"><div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap"><a class="btn" href="${url}" download="foto-editada.png" target="_blank">Baixar</a><button class="btn ghost" id="ftcont">Continuar editando esta foto</button></div><div class="small mut" style="margin-top:6px">Pedido: ${eh(FT.en||"")}</div>`;
+  $("#ftcont").onclick=async()=>{const b=await (await fetch(url)).blob();FT.b64=await ftShrink(b);$("#ftin").value="";$("#ftin").focus();toast("Pronto: descreva a próxima mudança")};
+}
 async function ftPoll(){
   clearTimeout(FT.t);const out=$("#ftout");
   const r=await invoke("studio",{action:"job_status",job_id:FT.job});
   if(!r.ok){out.innerHTML=`<div style="color:#fca5a5">${eh(r.error||"Erro")}</div>`;$("#ftgo").disabled=false;return}
   if(r.status==="error"){out.innerHTML=`<div style="color:#fca5a5">Erro: ${eh(r.error||"")}</div>`;$("#ftgo").disabled=false;return}
   if(r.status!=="done"){out.innerHTML=`<div class="mut">${eh(r.msg||"Trabalhando")}…</div><div class="small mut" style="margin-top:6px">Pedido entendido como: ${eh(FT.en||"")}</div>`;FT.t=setTimeout(ftPoll,4000);return}
-  FT.last=r.url;$("#ftgo").disabled=false;
-  out.innerHTML=`<img src="${r.url}" style="max-width:100%;border-radius:12px"><div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap"><a class="btn" href="${r.url}" download="foto-editada.png" target="_blank">Baixar</a><button class="btn ghost" id="ftcont">Continuar editando esta foto</button></div><div class="small mut" style="margin-top:6px">Pedido: ${eh(FT.en||"")}</div>`;
-  $("#ftcont").onclick=async()=>{const b=await (await fetch(FT.last)).blob();FT.b64=await ftShrink(b);$("#ftin").value="";$("#ftin").focus();toast("Pronto: descreva a próxima mudança")};
+  FT.last=r.url;$("#ftgo").disabled=false;ftShow(r.url);
 }
 </script></body></html>
