@@ -1,0 +1,191 @@
+import os, sys, re, io, time, uuid, threading, base64, subprocess, traceback, tempfile, gc
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import compose
+import numpy as np, soundfile as sf, requests
+from fastapi import FastAPI, Header, HTTPException
+from fastapi.responses import FileResponse
+from pydantic import BaseModel
+
+TOKEN = os.environ.get("STUDIO_TOKEN", "")
+FAKE = os.environ.get("STUDIO_FAKE") == "1"
+OUT = os.environ.get("STUDIO_OUT", "/content/estudio/out")
+os.makedirs(OUT, exist_ok=True)
+JOBS, LOCK = {}, threading.Lock()
+S = {"cb": None, "cb_dev": None, "kk": None, "last": time.time(), "pending": 0}
+
+BUILTIN = {  # vozes prontas (Kokoro, portugues do Brasil)
+    "pf_dora": "Feminina - Dora", "pm_alex": "Masculina - Alex", "pm_santa": "Masculina grave - Santa",
+}
+
+def ffm(args):
+    r = subprocess.run(["ffmpeg", "-y", "-loglevel", "error", *args], capture_output=True, text=True)
+    if r.returncode: raise RuntimeError(r.stderr[-400:])
+
+def sentences(text, mx=230):
+    parts = re.split(r"(?<=[.!?…;:])\s+|\n+", text.strip())
+    out, cur = [], ""
+    for p in parts:
+        p = p.strip()
+        if not p: continue
+        if len(cur) + len(p) + 1 <= mx: cur = (cur + " " + p).strip()
+        else:
+            if cur: out.append(cur)
+            while len(p) > mx:
+                cut = p.rfind(",", 0, mx); cut = cut if cut > 60 else mx
+                out.append(p[:cut].strip()); p = p[cut:].lstrip(", ")
+            cur = p
+    if cur: out.append(cur)
+    return out
+
+def unload_cb():
+    if S["cb"] is not None:
+        S["cb"] = None; gc.collect()
+        try:
+            import torch; torch.cuda.empty_cache()
+        except Exception: pass
+
+def load_cb():
+    import torch
+    free = torch.cuda.mem_get_info()[0] / 1e9 if torch.cuda.is_available() else 0
+    dev = "cuda" if free >= 5.0 else "cpu"
+    if S["cb"] is not None and S["cb_dev"] == dev: return S["cb"]
+    unload_cb()
+    from chatterbox.mtl_tts import ChatterboxMultilingualTTS
+    S["cb"] = ChatterboxMultilingualTTS.from_pretrained(device=dev); S["cb_dev"] = dev
+    return S["cb"]
+
+def gen_clone(text, sample_path, lang, exag, cfg):
+    import torch
+    m = load_cb(); pieces = []
+    for s in sentences(text):
+        w = m.generate(s, language_id=lang, audio_prompt_path=sample_path, exaggeration=exag, cfg_weight=cfg)
+        pieces.append(w.squeeze().detach().cpu().numpy().astype("float32"))
+        pieces.append(np.zeros(int(m.sr * 0.18), dtype="float32"))
+    return np.concatenate(pieces), m.sr
+
+def gen_builtin(text, vid, speed):
+    if S["kk"] is None:
+        from kokoro import KPipeline
+        S["kk"] = KPipeline(lang_code="p")
+    pieces = []
+    for s in sentences(text):
+        for _, _, a in S["kk"](s, voice=vid, speed=speed):
+            pieces.append(np.asarray(a, dtype="float32"))
+        pieces.append(np.zeros(int(24000 * 0.18), dtype="float32"))
+    return np.concatenate(pieces), 24000
+
+def tmp_sample(b64, ext):
+    raw = tempfile.mktemp(suffix="." + (ext or "wav"), dir=OUT); open(raw, "wb").write(base64.b64decode(b64))
+    wav = tempfile.mktemp(suffix=".wav", dir=OUT)
+    ffm(["-i", raw, "-t", "25", "-ac", "1", "-ar", "24000", wav]); os.remove(raw)
+    return wav
+
+def post_fx(src, dst, speed, semitones, sr, mp3):
+    f = 2 ** (semitones / 12.0); chain = []
+    if abs(semitones) > 0.01: chain += [f"asetrate={int(sr*f)}", f"aresample={sr}", f"atempo={1/f:.5f}"]
+    if abs(speed - 1) > 0.01: chain.append(f"atempo={min(2.0, max(0.5, speed)):.4f}")
+    chain.append("loudnorm=I=-16:TP=-1.5:LRA=11")
+    args = ["-i", src, "-af", ",".join(chain)]
+    args += ["-c:a", "libmp3lame", "-b:a", "192k"] if mp3 else ["-ar", "24000"]
+    ffm(args + [dst])
+
+def speak(text, voice, p, dst, mp3=False):
+    """voice: {kind: builtin|clone, id | sample_b64, ext}"""
+    speed = float(p.get("speed", 1.0)); semi = float(p.get("pitch", 0.0)); lang = p.get("language", "pt")
+    raw = tempfile.mktemp(suffix=".wav", dir=OUT); sample = None
+    try:
+        if FAKE:
+            d = max(1.2, len(text) / 14); ffm(["-f", "lavfi", "-i", f"sine=frequency=200:duration={d}", "-ar", "24000", raw]); sr = 24000
+        elif voice.get("kind") == "clone":
+            sample = tmp_sample(voice["sample_b64"], voice.get("ext"))
+            a, sr = gen_clone(text, sample, lang, float(p.get("exaggeration", 0.5)), float(p.get("cfg", 0.5)))
+            sf.write(raw, a, sr)
+        else:
+            vid = voice.get("id", "pf_dora")
+            a, sr = gen_builtin(text, vid, speed); sf.write(raw, a, sr)
+            speed = 1.0  # ja aplicada pelo Kokoro
+        # no clone a velocidade e aplicada no pos-processamento
+        post_fx(raw, dst, speed, semi, sr, mp3)
+    finally:
+        for f in (raw, sample):
+            if f and os.path.exists(f): os.remove(f)
+        S["last"] = time.time()
+
+def make_image(prompt, ratio, path):
+    for _ in range(24):
+        try:
+            r = requests.post("http://127.0.0.1:8000/generate", headers={"X-Token": TOKEN}, json={"prompt": prompt, "ratio": ratio}, timeout=170)
+            if r.status_code == 200:
+                open(path, "wb").write(base64.b64decode(r.json()["image_b64"])); return True
+            if r.status_code == 503: time.sleep(5); continue
+            return False
+        except Exception:
+            time.sleep(4)
+    return False
+
+def worker(jid, kind, payload):
+    j = JOBS[jid]
+    try:
+        with LOCK:
+            j.update(status="running", msg="Começando", prog=1)
+            def prog(m, v): j.update(msg=m, prog=int(v))
+            if kind == "tts":
+                dst = os.path.join(OUT, jid + ".mp3")
+                prog("Gerando a voz", 10)
+                speak(payload["text"], payload["voice"], payload, dst, mp3=True)
+                j.update(file=dst, mime="audio/mpeg", ext="mp3")
+            elif kind == "video":
+                def narr(t, path):
+                    speak(t, payload["voice"], payload, path, mp3=False)
+                path = compose.render(payload, narr, (lambda a, b, c: make_image(a, b, c)) if not FAKE else (lambda a, b, c: False), prog, OUT)
+                j.update(file=path, mime="video/mp4", ext="mp4")
+            else:
+                raise RuntimeError("tipo de trabalho inválido")
+            j.update(status="done", msg="Pronto", prog=100)
+    except Exception as e:
+        traceback.print_exc()
+        j.update(status="error", error=str(e)[:400], msg="Erro")
+    finally:
+        S["pending"] -= 1
+        if S["pending"] <= 0: unload_cb()  # libera a GPU para as imagens
+
+app = FastAPI()
+
+class JobReq(BaseModel):
+    kind: str
+    payload: dict
+
+def auth(t):
+    if not TOKEN or t != TOKEN: raise HTTPException(401, "token")
+
+@app.get("/health")
+def health(x_token: str = Header(default="")):
+    auth(x_token)
+    return {"ok": True, "cb_loaded": S["cb"] is not None, "voices": BUILTIN, "fake": FAKE}
+
+@app.post("/job")
+def job(r: JobReq, x_token: str = Header(default="")):
+    auth(x_token)
+    jid = uuid.uuid4().hex[:12]
+    JOBS[jid] = {"status": "queued", "msg": "Na fila", "prog": 0}
+    S["pending"] += 1
+    threading.Thread(target=worker, args=(jid, r.kind, r.payload), daemon=True).start()
+    return {"job_id": jid}
+
+@app.get("/job/{jid}")
+def jobstatus(jid: str, x_token: str = Header(default="")):
+    auth(x_token)
+    j = JOBS.get(jid)
+    if not j: raise HTTPException(404, "job")
+    return {k: v for k, v in j.items() if k != "file"}
+
+@app.get("/file/{jid}")
+def jobfile(jid: str, x_token: str = Header(default="")):
+    auth(x_token)
+    j = JOBS.get(jid)
+    if not j or not j.get("file"): raise HTTPException(404, "arquivo")
+    return FileResponse(j["file"], media_type=j.get("mime", "application/octet-stream"))
+
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run(app, host="0.0.0.0", port=int(os.environ.get("STUDIO_PORT", "8001")), log_level="warning")
