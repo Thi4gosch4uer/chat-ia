@@ -301,7 +301,7 @@ mark:'<path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/>',
 trash:'<path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
 send:'<path d="M22 2 11 13M22 2l-7 20-4-9-9-4z"/>',
 clip:'<path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/>',
-down:'<path d="m6 9 6 6 6-6"/>',check:'<path d="M20 6 9 17l-5-5"/>',
+code:'<path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/>',down:'<path d="m6 9 6 6 6-6"/>',check:'<path d="M20 6 9 17l-5-5"/>',
 dl:'<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/>',
 x:'<path d="M18 6 6 18M6 6l12 12"/>',spark:'<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 3v4M17 5h4"/>',
 out:'<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
@@ -334,18 +334,20 @@ async function signed(path){const {data}=await sb.storage.from("imagens").create
 let CHAT=null,MODE="text",REF=null,BUSY=false;
 const MODES={
  text:{n:"Conversar",d:"IA de texto sem censura (Dolphin)",i:"chat",ph:"Escreva sua mensagem…"},
+ code:{n:"Código e hacking ético",d:"Qwen3 14B sem censura (grátis, no Colab)",i:"code",ph:"Peça um código, uma análise de segurança ou uma pesquisa OSINT…"},
+ free:{n:"Conversar (grátis)",d:"Dolphin grátis, com limite diário",i:"chat",ph:"Escreva sua mensagem…"},
  image:{n:"Gerar foto",d:"Imagem rápida (nuvem)",i:"image",ph:"Descreva a imagem que você quer…"},
  gpu:{n:"Foto sem filtro",d:"SDXL na sua GPU do Colab",i:"flame",ph:"Descreva a imagem (sem filtro)…"},
  voice:{n:"Falar texto",d:"Transforma o texto em áudio",i:"wave",ph:"Escreva o texto que a voz vai falar…"}
 };
-const SUG={text:["Resuma um texto para mim","Me ajude a redigir um e-mail formal","Explique um tema jurídico de forma simples"],image:["Um escritório moderno ao pôr do sol","Retrato profissional, fundo neutro"],gpu:["Uma paisagem de fantasia ao amanhecer"],voice:["Bem-vindo ao Egger e Mesquita Advogados."]};
-const PHRASE={
+const SUG={code:["Escreva um script Python que consulta o WHOIS de um domínio meu","Explique como funciona uma injeção SQL e como se defender","Monte um roteiro de OSINT para pesquisar uma empresa"],free:["Resuma um texto para mim"],text:["Resuma um texto para mim","Me ajude a redigir um e-mail formal","Explique um tema jurídico de forma simples"],image:["Um escritório moderno ao pôr do sol","Retrato profissional, fundo neutro"],gpu:["Uma paisagem de fantasia ao amanhecer"],voice:["Bem-vindo ao Egger e Mesquita Advogados."]};
+const PHRASE={code:["Lendo seu pedido…","Escrevendo o código…","Testando a lógica…","Revisando os detalhes…"],free:["Pensando com calma…","Organizando as ideias…"],
  text:["Pensando com calma…","Organizando as ideias…","Tomando um cafezinho…","Quase lá…"],
  image:["Montando a cena…","Misturando as cores…","Ajustando a luz…","Caprichando nos detalhes…"],
  gpu:["Ligando a GPU…","Pintando pixel por pixel…","Isso leva ~1 minuto…","Capricho em andamento…"],
  voice:["Aquecendo a voz…","Ensaiando a entonação…","Gravando o áudio…"]
 };
-const MSTATE={text:"think",image:"paint",gpu:"paint",voice:"voice"};
+const MSTATE={code:"think",free:"think",text:"think",image:"paint",gpu:"paint",voice:"voice"};
 
 /* ---------- login ---------- */
 async function boot(){
@@ -510,8 +512,9 @@ async function send(){
       r=done.ok?{ok:true,audio:done.url}:{ok:false,error:done.error};
     }else r=vs;
   }else{
-    const body={action:mode==="text"?"text":mode==="gpu"?"image_gpu":"image",chat_id:CHAT.id,text};
-    if(mode!=="text"){body.size=$("#sz").value;if(ref)body.ref=ref}
+    const isT=mode==="text"||mode==="code"||mode==="free";const body={action:isT?"text":mode==="gpu"?"image_gpu":"image",chat_id:CHAT.id,text};
+    if(mode==="code")body.model="qwen";if(mode==="free")body.model="dolphin-free";
+    if(!isT){body.size=$("#sz").value;if(ref)body.ref=ref}
     r=await invoke("chat",body);
   }
   ld.stop();
