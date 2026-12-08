@@ -228,6 +228,7 @@ function mascot(state){
   <button data-go="agente"><span data-ic="userp"></span>Agente do PC</button>
   <button data-go="prog"><span data-ic="chat"></span>Programador</button>
   <button data-go="pcdev"><span data-ic="folder"></span>Programador no PC</button>
+  <button data-go="foto"><span data-ic="image"></span>Editar foto</button>
   <button data-go="arq"><span data-ic="folder"></span>Meus arquivos</button>
   <button data-go="mem"><span data-ic="mark"></span>Memória</button>
  </div>
@@ -290,6 +291,15 @@ function mascot(state){
    <textarea class="inp" id="pgin" rows="4" placeholder="Ex.: Um programa em Python que lê uma planilha Excel e gera um PDF com o resumo"></textarea>
    <div style="display:flex;gap:8px;margin-top:10px"><button class="btn" id="pggo">Criar programa</button><button class="btn ghost" id="pgstop" style="display:none">Parar</button></div></div>
    <div class="card" id="pgout" style="display:none"></div></div></div></section>
+  <section class="view" id="v-foto"><div class="scroll"><div class="wrap">
+   <div class="card"><h3><span data-ic="image"></span>Editar foto <span class="chip" id="ftchip"><i></i><b>verificando…</b></span></h3>
+   <div class="mut small">Envie uma foto e diga o que mudar (fundo, olho fechado, sorriso, cabelo, roupa, qualquer coisa). A IA muda só o que você pedir e mantém o resto, inclusive o seu rosto. Sem filtro.</div>
+   <input type="file" id="ftfile" accept="image/*" class="inp" style="margin-top:10px">
+   <textarea class="inp" id="ftin" rows="3" placeholder="Ex.: Troque o fundo por uma praia ao pôr do sol. Ou: deixe meus olhos fechados. Ou: deixe meu sorriso com os dentes amarelados."></textarea>
+   <label class="l" style="margin-top:10px">Qualidade</label>
+   <select class="inp" id="ftq"><option value="rapida">Rápida (~1 min)</option><option value="normal" selected>Normal (~2 min)</option><option value="alta">Alta (~4 min)</option></select>
+   <div style="display:flex;gap:8px;margin-top:12px"><button class="btn" id="ftgo">Editar foto</button></div></div>
+   <div class="card" id="ftout" style="display:none"></div></div></div></section>
   <section class="view" id="v-pcdev"><div class="scroll"><div class="wrap">
    <div class="card"><h3><span data-ic="folder"></span>Programador no PC <span class="chip" id="pcchip"><i></i><b>verificando…</b></span></h3>
    <div class="mut small">A IA escreve os arquivos direto no seu computador (pasta "Projetos" na Área de Trabalho), roda, testa e corrige. Você pode anexar ZIPs e colar links do GitHub para ela usar como base.</div>
@@ -398,9 +408,9 @@ $("#logout").onclick=async()=>{await sb.auth.signOut();location.reload()};
 function go(v){
   $$(".view").forEach(x=>x.classList.toggle("on",x.id==="v-"+v));
   $$("#nav button").forEach(b=>b.classList.toggle("on",b.dataset.go===v||b.dataset.go===v+":"+MODE));
-  const T={chat:"Conversa",voz:"Gerar voz",clonar:"Clonar voz",video:"Vídeo comercial",arq:"Meus arquivos",mem:"Memória",agente:"Agente do PC",prog:"Programador",pcdev:"Programador no PC"};
+  const T={chat:"Conversa",voz:"Gerar voz",clonar:"Clonar voz",video:"Vídeo comercial",arq:"Meus arquivos",mem:"Memória",agente:"Agente do PC",prog:"Programador",pcdev:"Programador no PC",foto:"Editar foto"};
   $("#title").textContent=v==="chat"?(CHAT?.title||"Nova conversa"):T[v];
-  if(v==="pcdev")pcStart();if(v==="agente")agStart();if(v==="prog")pgStart();if(v==="arq")loadFiles();if(v==="mem")loadMem();
+  if(v==="foto")ftStart();if(v==="pcdev")pcStart();if(v==="agente")agStart();if(v==="prog")pgStart();if(v==="arq")loadFiles();if(v==="mem")loadMem();
   document.body.classList.remove("so");
 }
 $$("#nav button").forEach(b=>b.onclick=()=>{
@@ -817,5 +827,32 @@ async function pcPoll(){
   h+=(st||[]).map(x=>`<details style="margin-top:8px"><summary class="small"><b>${x.n}. ${eh(x.kind)}</b> ${eh((x.detail||"").split("\n")[0].slice(0,100))}</summary><pre class="small" style="white-space:pre-wrap;overflow:auto;max-height:220px">${eh(x.detail)}</pre></details>`).join("");
   $("#pcout").innerHTML=h;
   if(run)PC.t=setTimeout(pcPoll,3000);
+}
+
+/* ================= EDITAR FOTO ================= */
+let FT={b64:null,t:null,job:null,last:null};
+async function ftStatus(){try{const r=await invoke("studio",{action:"status"});const c=$("#ftchip");c.classList.toggle("on",!!r.online);c.querySelector("b").textContent=r.online?"Estúdio ligado":"Estúdio desligado (rode o Colab)"}catch(e){}}
+function ftStart(){ftStatus()}
+function ftShrink(file){return new Promise((res,rej)=>{const u=URL.createObjectURL(file);const im=new Image();im.onload=()=>{const k=Math.min(1,1280/Math.max(im.width,im.height));const c=document.createElement("canvas");c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);c.getContext("2d").drawImage(im,0,0,c.width,c.height);URL.revokeObjectURL(u);res(c.toDataURL("image/jpeg",0.93).split(",")[1])};im.onerror=()=>rej(new Error("Não consegui abrir a imagem"));im.src=u})}
+$("#ftfile").onchange=async e=>{const f=e.target.files[0];if(!f)return;try{FT.b64=await ftShrink(f);FT.last=null;toast("Foto carregada")}catch(x){toast(x.message)}};
+$("#ftgo").onclick=async()=>{
+  const ins=$("#ftin").value.trim();if(!FT.b64)return toast("Envie uma foto");if(ins.length<3)return toast("Diga o que mudar");
+  const btn=$("#ftgo");btn.disabled=true;
+  const out=$("#ftout");out.style.display="block";out.innerHTML="<div class='mut'>Enviando para o Estúdio…</div>";
+  try{
+    const r=await invoke("foto",{action:"edit_start",instruction:ins,image_b64:FT.b64,quality:$("#ftq").value});
+    if(!r.ok){out.innerHTML=`<div style="color:#fca5a5">${eh(r.error||"Erro")}</div>`;btn.disabled=false;return}
+    FT.job=r.job_id;FT.en=r.prompt;ftPoll();
+  }catch(e){out.innerHTML=`<div style="color:#fca5a5">${eh(e.message||e)}</div>`;btn.disabled=false}
+};
+async function ftPoll(){
+  clearTimeout(FT.t);const out=$("#ftout");
+  const r=await invoke("studio",{action:"job_status",job_id:FT.job});
+  if(!r.ok){out.innerHTML=`<div style="color:#fca5a5">${eh(r.error||"Erro")}</div>`;$("#ftgo").disabled=false;return}
+  if(r.status==="error"){out.innerHTML=`<div style="color:#fca5a5">Erro: ${eh(r.error||"")}</div>`;$("#ftgo").disabled=false;return}
+  if(r.status!=="done"){out.innerHTML=`<div class="mut">${eh(r.msg||"Trabalhando")}…</div><div class="small mut" style="margin-top:6px">Pedido entendido como: ${eh(FT.en||"")}</div>`;FT.t=setTimeout(ftPoll,4000);return}
+  FT.last=r.url;$("#ftgo").disabled=false;
+  out.innerHTML=`<img src="${r.url}" style="max-width:100%;border-radius:12px"><div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap"><a class="btn" href="${r.url}" download="foto-editada.png" target="_blank">Baixar</a><button class="btn ghost" id="ftcont">Continuar editando esta foto</button></div><div class="small mut" style="margin-top:6px">Pedido: ${eh(FT.en||"")}</div>`;
+  $("#ftcont").onclick=async()=>{const b=await (await fetch(FT.last)).blob();FT.b64=await ftShrink(b);$("#ftin").value="";$("#ftin").focus();toast("Pronto: descreva a próxima mudança")};
 }
 </script></body></html>
