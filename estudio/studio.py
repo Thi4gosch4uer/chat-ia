@@ -179,6 +179,32 @@ def worker(jid, kind, payload):
                     speak(t, payload["voice"], payload, path, mp3=False)
                 path = compose.render(payload, narr, (lambda a, b, c: make_image(a, b, c)) if not FAKE else (lambda a, b, c: False), prog, OUT)
                 j.update(file=path, mime="video/mp4", ext="mp4")
+            elif kind == "edit":
+                dst = os.path.join(OUT, jid + ".png")
+                t0 = time.time(); ready = False
+                while time.time() - t0 < 3000:   # o editor instala/carrega em segundo plano na 1a vez
+                    try:
+                        h = requests.get("http://127.0.0.1:8002/health", headers={"X-Token": TOKEN}, timeout=5).json()
+                        ready = True; break
+                    except Exception:
+                        prog("Instalando o editor de fotos (só na primeira vez, ~10 min)", 5); time.sleep(8)
+                if not ready: raise RuntimeError("O editor de fotos não ligou. Veja /content/estudio/edit.log")
+                res = {}
+                def _call():
+                    try:
+                        r = requests.post("http://127.0.0.1:8002/edit", headers={"X-Token": TOKEN}, timeout=3000,
+                                          json={"image_b64": payload["image_b64"], "prompt": payload["prompt"], "quality": payload.get("quality", "normal"), "seed": int(payload.get("seed", 0) or 0)})
+                        res["r"] = r
+                    except Exception as e: res["e"] = e
+                th = threading.Thread(target=_call, daemon=True); th.start()
+                while th.is_alive():
+                    try: prog(requests.get("http://127.0.0.1:8002/health", headers={"X-Token": TOKEN}, timeout=5).json().get("msg") or "Editando a foto", 30)
+                    except Exception: pass
+                    th.join(6)
+                if "e" in res: raise res["e"]
+                if res["r"].status_code != 200: raise RuntimeError(res["r"].text[:300])
+                open(dst, "wb").write(base64.b64decode(res["r"].json()["image_b64"]))
+                j.update(file=dst, mime="image/png", ext="png")
             else:
                 raise RuntimeError("tipo de trabalho inválido")
             j.update(status="done", msg="Pronto", prog=100)
