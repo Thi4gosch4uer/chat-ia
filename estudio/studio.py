@@ -17,6 +17,38 @@ BUILTIN = {  # vozes prontas (Kokoro, portugues do Brasil)
     "pf_dora": "Feminina - Dora", "pm_alex": "Masculina - Alex", "pm_santa": "Masculina grave - Santa",
 }
 
+EDGE = {}  # vozes neurais naturais (Microsoft Edge TTS, gratis): id -> nome
+def load_edge_voices():
+    try:
+        import edge_tts, asyncio
+        for v in asyncio.run(edge_tts.list_voices()):
+            if v.get("Locale") in ("pt-BR", "pt-PT"):
+                nm = v["ShortName"].split("-", 2)[2].replace("MultilingualNeural", "").replace("Neural", "")
+                tag = "Brasil" if v["Locale"] == "pt-BR" else "Portugal"
+                g = "Feminina" if v.get("Gender") == "Female" else "Masculina"
+                EDGE["edge:" + v["ShortName"]] = f"{g} - {nm} ({tag}, natural)"
+    except Exception as e:
+        print("edge voices:", e)
+    if not EDGE:
+        for sn, nm in (("pt-BR-FranciscaNeural", "Feminina - Francisca (Brasil, natural)"), ("pt-BR-AntonioNeural", "Masculina - Antonio (Brasil, natural)"),
+                       ("pt-BR-ThalitaMultilingualNeural", "Feminina - Thalita (Brasil, natural)"), ("pt-PT-RaquelNeural", "Feminina - Raquel (Portugal, natural)"),
+                       ("pt-PT-DuarteNeural", "Masculina - Duarte (Portugal, natural)")):
+            EDGE["edge:" + sn] = nm
+threading.Thread(target=load_edge_voices, daemon=True).start()
+
+def gen_edge(text, vid, speed):
+    import edge_tts, asyncio
+    rate = "%+d%%" % int(round((speed - 1) * 100))
+    mp3 = tempfile.mktemp(suffix=".mp3", dir=OUT); wav = tempfile.mktemp(suffix=".wav", dir=OUT)
+    try:
+        asyncio.run(edge_tts.Communicate(text, vid[5:], rate=rate).save(mp3))
+        ffm(["-i", mp3, "-ac", "1", "-ar", "24000", wav])
+        a, sr = sf.read(wav, dtype="float32")
+        return a, sr
+    finally:
+        for f in (mp3, wav):
+            if os.path.exists(f): os.remove(f)
+
 def ffm(args):
     r = subprocess.run(["ffmpeg", "-y", "-loglevel", "error", *args], capture_output=True, text=True)
     if r.returncode: raise RuntimeError(r.stderr[-400:])
@@ -101,9 +133,17 @@ def speak(text, voice, p, dst, mp3=False):
             a, sr = gen_clone(text, sample, lang, float(p.get("exaggeration", 0.5)), float(p.get("cfg", 0.5)))
             sf.write(raw, a, sr)
         else:
-            vid = voice.get("id", "pf_dora")
-            a, sr = gen_builtin(text, vid, speed); sf.write(raw, a, sr)
-            speed = 1.0  # ja aplicada pelo Kokoro
+            vid = voice.get("id", "edge:pt-BR-FranciscaNeural")
+            if vid.startswith("edge:"):
+                try:
+                    a, sr = gen_edge(text, vid, speed)
+                except Exception as e:
+                    print("edge falhou, usando Kokoro:", e)
+                    a, sr = gen_builtin(text, "pf_dora" if "Francisca" in vid or "Raquel" in vid or "Thalita" in vid else "pm_alex", speed)
+            else:
+                a, sr = gen_builtin(text, vid, speed)
+            sf.write(raw, a, sr)
+            speed = 1.0  # ja aplicada pela propria voz
         # no clone a velocidade e aplicada no pos-processamento
         post_fx(raw, dst, speed, semi, sr, mp3)
     finally:
@@ -161,7 +201,12 @@ def auth(t):
 @app.get("/health")
 def health(x_token: str = Header(default="")):
     auth(x_token)
-    return {"ok": True, "cb_loaded": S["cb"] is not None, "voices": BUILTIN, "fake": FAKE}
+    return {"ok": True, "cb_loaded": S["cb"] is not None, "voices": {**EDGE, **BUILTIN}, "fake": FAKE}
+
+@app.get("/voices")
+def voices(x_token: str = Header(default="")):
+    auth(x_token)
+    return {"voices": {**EDGE, **BUILTIN}}
 
 @app.post("/job")
 def job(r: JobReq, x_token: str = Header(default="")):
