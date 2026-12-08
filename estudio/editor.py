@@ -20,6 +20,8 @@ SCH_CFG = {"_class_name": "FlowMatchEulerDiscreteScheduler", "base_image_seq_len
            "max_image_seq_len": 4096, "max_shift": 1.15, "num_train_timesteps": 1000, "shift": 3.0,
            "use_dynamic_shifting": True, "invert_sigmas": False}
 
+os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
+
 def log(*a): print(time.strftime("%H:%M:%S"), *a, flush=True)
 
 def free_other_gpu_users():
@@ -90,12 +92,13 @@ def run(img_b64, prompt, quality, seed):
     from PIL import Image
     import numpy as np
     img = Image.open(io.BytesIO(base64.b64decode(img_b64))).convert("RGB")
-    side = {"rapida": 640, "normal": 832, "alta": 1024}.get(quality, 832)
+    side = {"rapida": 576, "normal": 704, "alta": 768}.get(quality, 704)
     steps = {"rapida": 18, "normal": 24, "alta": 28}.get(quality, 24)
-    w, h = dims(img.width, img.height, side)
-    img = img.resize((w, h), Image.LANCZOS)
+    img0 = img
     full = prompt.strip().rstrip(".") + ". " + KEEP
-    for attempt in range(2):
+    for attempt in range(4):
+        w, h = dims(img0.width, img0.height, side)
+        img = img0.resize((w, h), Image.LANCZOS)
         if S["pipe"] is None: load("fp16" if attempt == 0 else "bf16")
         gen = torch.Generator("cpu").manual_seed(seed)
         S["msg"] = "Editando a foto"
@@ -104,7 +107,7 @@ def run(img_b64, prompt, quality, seed):
             try: out = S["pipe"](_auto_resize=False, **kw).images[0]
             except TypeError: out = S["pipe"](**kw).images[0]
         except torch.cuda.OutOfMemoryError:
-            unload(); free_other_gpu_users(); S["msg"] = "Pouca memoria, tentando de novo"; continue
+            torch.cuda.empty_cache(); side = max(448, int(side * 0.78) // 16 * 16); S["msg"] = "Pouca memoria, tentando menor"; log("OOM, nova tentativa com lado", side); continue
         a = np.asarray(out)
         if a.std() < 2:  # imagem preta/chapada: o fp16 deu problema, refaz em bf16
             log("saida chapada, refazendo em bf16"); unload(); continue
