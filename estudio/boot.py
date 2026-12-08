@@ -38,6 +38,24 @@ sh(f"uv pip install --python {PY} -U edge-tts", check=False)
 log("ambiente pronto")
 subprocess.Popen([sys.executable, D + "/llm_boot.py"], env=dict(os.environ), stdout=open(D + "/llm.log", "a"), stderr=subprocess.STDOUT)
 
+# Editor de fotos (FLUX Kontext): ambiente proprio para nao mexer na voz; instala em segundo plano
+def editor_boot():
+    try:
+        VE = "/content/ve"; PE = VE + "/bin/python"
+        t = requests.get(BASE + "editor.py?t=" + str(int(time.time())), timeout=30); t.raise_for_status()
+        open(D + "/editor.py", "w").write(t.text)
+        if not os.path.exists(VE + "/.ok"):
+            sh("rm -rf " + VE, check=False)
+            sh(f"uv venv {VE} --python {sys.executable}")
+            sh(f"uv pip install --python {PE} torch torchvision diffusers transformers accelerate gguf sentencepiece protobuf bitsandbytes huggingface_hub pillow numpy fastapi uvicorn requests")
+            open(VE + "/.ok", "w").write("1")
+        subprocess.Popen([PE, D + "/editor.py"], env=dict(os.environ, STUDIO_TOKEN=TOKEN, EDIT_DIR=D, HF_HUB_ENABLE_HF_TRANSFER="0", PYTHONUNBUFFERED="1"),
+                         stdout=open(D + "/edit.log", "a"), stderr=subprocess.STDOUT)
+        log("editor iniciado")
+    except Exception as e:
+        log("editor falhou", e)
+threading.Thread(target=editor_boot, daemon=True).start()
+
 env = dict(os.environ, STUDIO_TOKEN=TOKEN, STUDIO_OUT=D + "/out", STUDIO_PORT="8001", PYTHONUNBUFFERED="1")
 subprocess.Popen([PY, D + "/studio.py"], env=env, stdout=open(D + "/studio.log", "a"), stderr=subprocess.STDOUT)
 
