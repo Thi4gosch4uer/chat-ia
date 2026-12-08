@@ -374,7 +374,7 @@ const MODES={
  code:{n:"Código e hacking ético",d:"Qwen3 14B sem censura (grátis, no Colab)",i:"code",ph:"Peça um código, uma análise de segurança ou uma pesquisa OSINT…"},
  free:{n:"Conversar (grátis)",d:"Dolphin grátis, com limite diário",i:"chat",ph:"Escreva sua mensagem…"},
  image:{n:"Gerar foto",d:"Imagem rápida (nuvem)",i:"image",ph:"Descreva a imagem que você quer…"},
- gpu:{n:"Foto sem filtro",d:"SDXL na sua GPU do Colab",i:"flame",ph:"Descreva a imagem (sem filtro)…"},
+ gpu:{n:"Foto sem filtro",d:"Edita sua foto sem filtro (Colab)",i:"flame",ph:"Anexe sua foto (clipe) e diga só o que mudar…"},
  voice:{n:"Falar texto",d:"Transforma o texto em áudio",i:"wave",ph:"Escreva o texto que a voz vai falar…"}
 };
 const SUG={code:["Escreva um script Python que consulta o WHOIS de um domínio meu","Explique como funciona uma injeção SQL e como se defender","Monte um roteiro de OSINT para pesquisar uma empresa"],free:["Resuma um texto para mim"],text:["Resuma um texto para mim","Me ajude a redigir um e-mail formal","Explique um tema jurídico de forma simples"],image:["Um escritório moderno ao pôr do sol","Retrato profissional, fundo neutro"],gpu:["Uma paisagem de fantasia ao amanhecer"],voice:["Bem-vindo ao Egger e Mesquita Advogados."]};
@@ -543,8 +543,8 @@ async function addMsg(m,opts={}){
     if(t.startsWith("[imagem anexada] ")){t=t.slice(17);tag=(tag?tag+" · ":"")+"Foto anexada"}
     let ex="";const ka=t.indexOf("\n\n\u27e6ANEXOS\u27e7\n");if(ka>=0){const nm=[...new Set([...t.slice(ka).matchAll(/=== (?:ARQUIVO|ZIP|IMAGEM): (.+?) ===/g)].map(x=>x[1]))];t=t.slice(0,ka);ex=`<div class="atts">\u{1F4CE} ${nm.map(esc).join(" \u00b7 ")}</div>`}
     d.className="m u";d.innerHTML=`<div class="bub">${tag?`<span class="tag">${ic("image","sm")}${tag}</span><br>`:""}${esc(t)}${ex}</div>`;
-  }else if(m.image_path){
-    const u=await signed(m.image_path);
+  }else if(m.image_path||m.url){
+    const u=m.url||await signed(m.image_path);
     d.className="m a";d.innerHTML=`<div class="av">${mascot("idle")}</div><div class="bub imgm"><img src="${u}" alt="Imagem gerada"><div class="acts"><a class="btn ghost sm" href="${u}" download="imagem.jpg">${ic("dl","sm")} Baixar</a></div></div>`;
     d.querySelector("img").onclick=()=>{$("#lb img").src=u;$("#lb").style.display="grid"};
   }else{
@@ -573,6 +573,28 @@ function loader(mode){
 }
 
 /* ---------- enviar ---------- */
+async function chatEdit(text,ref,mode){
+  try{
+    const b64=ref.indexOf(",")>=0?ref.split(",")[1]:ref;
+    const s=await invoke("foto",{action:"edit_start",instruction:text,image_b64:b64,quality:"alta",mode:mode==="gpu"?"colab":"cloud"});
+    if(!s.ok)return s;
+    let url=s.url||"",path=s.path||"";
+    if(!s.done){
+      const t0=Date.now();
+      while(!url){
+        if(Date.now()-t0>25*60*1000)return{ok:false,error:"Demorou demais."};
+        await new Promise(x=>setTimeout(x,4000));
+        const j=await invoke("studio",{action:"job_status",job_id:s.job_id});
+        if(!j.ok)return j;
+        if(j.status==="error")return{ok:false,error:"Erro: "+(j.error||"falhou")};
+        if(j.status==="done")url=j.url||"";
+      }
+      try{const u=(await sb.auth.getUser()).data.user;path=u.id+"/estudio/"+s.job_id+".png"}catch(e){}
+    }
+    try{if(path&&CHAT){await sb.from("messages").insert([{chat_id:CHAT.id,role:"user",content:"[imagem anexada] "+text,mode:mode},{chat_id:CHAT.id,role:"assistant",content:"",mode:mode,image_path:path}])}}catch(e){}
+    return{ok:true,image_url:url,image_path:path};
+  }catch(e){return{ok:false,error:e.message||"Falhou"}}
+}
 async function send(){
   if(BUSY)return;
   const text=$("#in").value.trim();if(!text){return}
@@ -590,6 +612,10 @@ async function send(){
       const done=await trackQuiet(vs.job_id);
       r=done.ok?{ok:true,audio:done.url}:{ok:false,error:done.error};
     }else r=vs;
+  }else if(ref&&(mode==="gpu"||mode==="image")){
+    r=await chatEdit(text,ref,mode);
+  }else if(mode==="gpu"){
+    r={ok:false,error:"A Foto sem filtro agora edita a sua foto: toque no clipe, anexe a foto e diga o que mudar."};
   }else{
     const isT=mode==="text"||mode==="code"||mode==="free";const body={action:isT?"text":mode==="gpu"?"image_gpu":"image",chat_id:CHAT.id,text};
     if(mode==="code")body.model="qwen";if(mode==="free")body.model="dolphin-free";
@@ -600,6 +626,7 @@ async function send(){
   ld.stop();
   if(r.ok){
     if(r.reply)await addMsg({role:"assistant",content:r.reply});
+    else if(r.image_url)await addMsg({role:"assistant",url:r.image_url,image_path:r.image_path||"",content:""});
     else if(r.image_path)await addMsg({role:"assistant",image_path:r.image_path,content:""});
     else if(r.audio){const d=await addMsg({role:"assistant",content:"Áudio pronto:"});d.querySelector(".bub").insertAdjacentHTML("beforeend",`<audio controls src="${r.audio}"></audio>`)}
     const d=document.createElement("div");d.className="m a";d.innerHTML=`<div class="av" style="width:60px;height:60px">${mascot("done")}</div>`;$("#msgs").appendChild(d);scrollEnd();setTimeout(()=>d.remove(),2200);
