@@ -1,5 +1,5 @@
 # Editor de fotos (FLUX.1 Kontext, versao comprimida GGUF) - roda no Colab T4, sem filtro.
-# Processo separado (porta 8002, ambiente /content/ve): so muda o que foi pedido e mantem o resto da foto.
+# Processo separado (porta 8003, ambiente /content/ve): so muda o que foi pedido e mantem o resto da foto.
 import os, io, gc, time, base64, threading, traceback, json, random
 import requests
 from fastapi import FastAPI, Header, HTTPException
@@ -127,4 +127,4 @@ threading.Thread(target=idle, daemon=True).start()
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run(app, host="127.0.0.1", port=8002, log_level="warning")
+    uvicorn.run(app, host="127.0.0.1", port=8003, log_level="warning")
