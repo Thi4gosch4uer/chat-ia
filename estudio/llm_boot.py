@@ -32,6 +32,13 @@ for _ in range(60):
 log("ollama no ar; baixando modelo")
 sh("ollama pull " + MODEL, True)
 log("modelo pronto")
+try:
+    _t = requests.get("https://raw.githubusercontent.com/Thi4gosch4uer/chat-ia/main/estudio/dev_worker.py?t=" + str(int(time.time())), timeout=30); _t.raise_for_status()
+    open(D + "/dev_worker.py", "w").write(_t.text)
+    subprocess.Popen(["python3", D + "/dev_worker.py"], env=dict(os.environ), stdout=open(D + "/dev.log", "a"), stderr=subprocess.STDOUT)
+    log("worker do Programador iniciado")
+except Exception as e:
+    log("worker do Programador falhou", e)
 
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
@@ -48,7 +55,7 @@ class H(BaseHTTPRequestHandler):
             msgs = body.get("messages") or []
             r = requests.post("http://127.0.0.1:11434/api/chat", json={
                 "model": MODEL, "messages": msgs, "stream": False, "think": False, "keep_alive": "3m",
-                "options": {"num_ctx": 8192, "num_predict": int(body.get("max_tokens", 900)),
+                "options": {"num_ctx": 16384, "num_predict": int(body.get("max_tokens", 900)),
                             "temperature": float(body.get("temperature", 0.6)), "top_p": 0.9}}, timeout=130)
             j = r.json()
             txt = (j.get("message") or {}).get("content", "")
