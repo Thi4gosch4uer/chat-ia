@@ -8,7 +8,7 @@ from pydantic import BaseModel
 TOKEN = os.environ.get("STUDIO_TOKEN", "")
 D = os.environ.get("EDIT_DIR", "/content/estudio")
 GGUF_REPO, GGUF_FILE = "QuantStack/FLUX.1-Kontext-dev-GGUF", "flux1-kontext-dev-Q4_K_M.gguf"
-BASE = "black-forest-labs/FLUX.1-schnell"   # aberto (sem login): so fornece textos e VAE, que sao os mesmos do Kontext
+BASE = "camenduru/FLUX.1-dev-diffusers"   # aberto (sem login): so fornece textos e VAE, que sao os mesmos do Kontext
 LOCK = threading.Lock()
 S = {"pipe": None, "last": time.time(), "dtype": "fp16", "msg": ""}
 KEEP = ("Keep everything else exactly the same: the person's identity, face shape, facial features, skin, hair, pose, "
