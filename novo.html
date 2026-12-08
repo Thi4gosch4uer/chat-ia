@@ -220,15 +220,10 @@ function mascot(state){
  <div class="sec">Criar</div>
  <div class="nav" id="nav">
   <button data-go="chat:text"><span data-ic="chat"></span>Conversar</button>
-  <button data-go="chat:image"><span data-ic="image"></span>Gerar foto</button>
+  <button data-go="chat:image"><span data-ic="image"></span>Foto</button>
   <button data-go="chat:gpu"><span data-ic="flame"></span>Foto sem filtro</button>
-  <button data-go="voz"><span data-ic="wave"></span>Gerar voz</button>
-  <button data-go="clonar"><span data-ic="userp"></span>Clonar voz</button>
-  <button data-go="video"><span data-ic="film"></span>Vídeo comercial</button>
-  <button data-go="agente"><span data-ic="userp"></span>Agente do PC</button>
-  <button data-go="prog"><span data-ic="chat"></span>Programador</button>
-  <button data-go="pcdev"><span data-ic="folder"></span>Programador no PC</button>
-  <button data-go="foto"><span data-ic="image"></span>Editar foto</button>
+  <button data-go="voz"><span data-ic="wave"></span>Áudio</button>
+  <button data-go="cowork"><span data-ic="userp"></span>Agente (controla o PC)</button>
   <button data-go="arq"><span data-ic="folder"></span>Meus arquivos</button>
   <button data-go="mem"><span data-ic="mark"></span>Memória</button>
  </div>
@@ -285,6 +280,12 @@ function mascot(state){
    <textarea class="inp" id="agin" rows="3" placeholder="Ex.: Abra o Chrome, entre no site X e me traga os números de outubro"></textarea>
    <div style="display:flex;gap:8px;margin-top:10px"><button class="btn" id="aggo">Começar</button><button class="btn ghost" id="agstop" style="display:none">Parar</button></div></div>
    <div class="card" id="agout" style="display:none"></div></div></div></section>
+  <section class="view" id="v-cowork"><div class="scroll"><div class="wrap">
+   <div class="card"><h3><span data-ic="userp"></span>Agente <span class="chip" id="cwchip"><i></i><b>verificando…</b></span></h3>
+   <div class="mut small">Diga o que quer e a IA decide sozinha o que fazer: abre sites, pesquisa, mexe no computador, programa e cria documentos. Você acompanha a tela ao vivo e, no fim, baixa o relatório. Exemplos: "Faça a investigação OSINT do username fulano", "Melhore o desempenho do meu computador", "Crie um programa que renomeia arquivos".</div>
+   <textarea class="inp" id="cwin" rows="3" placeholder="O que o agente deve fazer?"></textarea>
+   <div style="display:flex;gap:8px;margin-top:10px"><button class="btn" id="cwgo">Começar</button><button class="btn ghost" id="cwstop" style="display:none">Parar</button></div></div>
+   <div class="card" id="cwout" style="display:none"></div></div></div></section>
   <section class="view" id="v-prog"><div class="scroll"><div class="wrap">
    <div class="card"><h3><span data-ic="chat"></span>Programador <span class="chip" id="pgchip"><i></i><b>verificando…</b></span></h3>
    <div class="mut small">A IA cria, testa, corrige e empacota o programa num ambiente próprio com internet. No fim você baixa o zip.</div>
@@ -373,7 +374,7 @@ const MODES={
  text:{n:"Conversar",d:"IA de texto sem censura (Dolphin)",i:"chat",ph:"Escreva sua mensagem…"},
  code:{n:"Código e hacking ético",d:"Qwen3 14B sem censura (grátis, no Colab)",i:"code",ph:"Peça um código, uma análise de segurança ou uma pesquisa OSINT…"},
  free:{n:"Conversar (grátis)",d:"Dolphin grátis, com limite diário",i:"chat",ph:"Escreva sua mensagem…"},
- image:{n:"Gerar foto",d:"Imagem rápida (nuvem)",i:"image",ph:"Descreva a imagem que você quer…"},
+ image:{n:"Foto",d:"Cria uma foto ou edita a que você anexar (nuvem)",i:"image",ph:"Descreva a imagem que você quer…"},
  gpu:{n:"Foto sem filtro",d:"Edita sua foto sem filtro (Colab)",i:"flame",ph:"Anexe sua foto (clipe) e diga só o que mudar…"},
  voice:{n:"Falar texto",d:"Transforma o texto em áudio",i:"wave",ph:"Escreva o texto que a voz vai falar…"}
 };
@@ -410,9 +411,9 @@ $("#logout").onclick=async()=>{await sb.auth.signOut();location.reload()};
 function go(v){
   $$(".view").forEach(x=>x.classList.toggle("on",x.id==="v-"+v));
   $$("#nav button").forEach(b=>b.classList.toggle("on",b.dataset.go===v||b.dataset.go===v+":"+MODE));
-  const T={chat:"Conversa",voz:"Gerar voz",clonar:"Clonar voz",video:"Vídeo comercial",arq:"Meus arquivos",mem:"Memória",agente:"Agente do PC",prog:"Programador",pcdev:"Programador no PC",foto:"Editar foto"};
+  const T={chat:"Conversa",voz:"Gerar voz",clonar:"Clonar voz",video:"Vídeo comercial",arq:"Meus arquivos",mem:"Memória",agente:"Agente do PC",prog:"Programador",pcdev:"Programador no PC",foto:"Editar foto",cowork:"Agente"};
   $("#title").textContent=v==="chat"?(CHAT?.title||"Nova conversa"):T[v];
-  if(v==="foto")ftStart();if(v==="pcdev")pcStart();if(v==="agente")agStart();if(v==="prog")pgStart();if(v==="arq")loadFiles();if(v==="mem")loadMem();
+  if(v==="cowork")cwStart();if(v==="foto")ftStart();if(v==="pcdev")pcStart();if(v==="agente")agStart();if(v==="prog")pgStart();if(v==="arq")loadFiles();if(v==="mem")loadMem();
   document.body.classList.remove("so");
 }
 $$("#nav button").forEach(b=>b.onclick=()=>{
@@ -435,7 +436,7 @@ async function refreshStatus(){
 /* ---------- picker de modo ---------- */
 function buildPicker(){
   $("#menu").innerHTML=Object.entries(MODES).map(([k,v])=>`<button data-m="${k}">${ic(v.i)}<span><b>${v.n}</b><small>${v.d}</small></span><span class="ck">${ic("check","sm")}</span></button>`).join("")+
-  `<hr><button data-go="video">${ic("film")}<span><b>Vídeo comercial</b><small>Abrir o painel de vídeo</small></span></button><button data-go="clonar">${ic("userp")}<span><b>Clonar voz</b><small>Abrir o painel de clonagem</small></span></button>`;
+  `<hr><button data-go="clonar">${ic("userp")}<span><b>Clonar voz</b><small>Abrir o painel de clonagem</small></span></button>`;
   $$("#menu [data-m]").forEach(b=>b.onclick=()=>{setMode(b.dataset.m);$("#menu").classList.remove("on")});
   $$("#menu [data-go]").forEach(b=>b.onclick=()=>{go(b.dataset.go);$("#menu").classList.remove("on")});
 }
@@ -598,6 +599,8 @@ async function chatEdit(text,ref,mode){
 async function send(){
   if(BUSY)return;
   const text=$("#in").value.trim();if(!text){return}
+  if(MODE==="text"&&!REF&&!ATT.length&&AGENT_RE.test(text)){$("#in").value="";go("cowork");$("#cwin").value=text;cwRun(text);return}
+  if(MODE==="text"&&IMG_RE.test(text))setMode("image");
   BUSY=true;$("#send").disabled=true;
   try{await ensureChat()}catch(e){toast(e.message);BUSY=false;$("#send").disabled=false;return}
   const mode=MODE,ref=REF,att=ATT.slice();
@@ -794,6 +797,42 @@ async function agPoll(){
   $("#agout").innerHTML=h+rows.join("");
   if(run)AG.t=setTimeout(agPoll,3000);
 }
+/* ================= COWORK (agente unificado) ================= */
+let CW={id:null,t:null};
+async function cwStatus(){const r=await invoke("cowork",{action:"status"});const c=$("#cwchip");const on=!!r.pc_online;c.classList.toggle("on",on);c.querySelector("b").textContent=on?"PC conectado":"PC desligado (abra o atalho Byte IA)";return on}
+async function cwStart(){
+  cwStatus();
+  if(!CW.id){const {data}=await sb.from("cw_jobs").select("id,status").order("created_at",{ascending:false}).limit(1).maybeSingle();if(data){CW.id=data.id}}
+  if(CW.id)cwPoll();
+}
+$("#cwstop").onclick=async()=>{if(CW.id){await invoke("cowork",{action:"job_stop",id:CW.id});toast("Parando…")}};
+async function cwRun(goal){
+  goal=(goal||"").trim();if(goal.length<4)return toast("Descreva a tarefa");
+  $("#cwgo").disabled=true;
+  const r=await invoke("cowork",{action:"job_create",goal,max_steps:60});
+  $("#cwgo").disabled=false;
+  if(!r.ok)return toast(r.error||"Erro");
+  CW.id=r.id;$("#cwout").style.display="block";$("#cwout").innerHTML="<div class='mut'>Aguardando o PC pegar a tarefa…</div>";cwPoll();
+}
+$("#cwgo").onclick=()=>cwRun($("#cwin").value);
+async function cwPoll(){
+  clearTimeout(CW.t);CW.t=null;if(!CW.id)return;
+  const [{data:j},{data:st}]=await Promise.all([sb.from("cw_jobs").select("status,steps,max_steps,result,error,last_shot,report_path,goal").eq("id",CW.id).maybeSingle(),sb.from("cw_steps").select("n,kind,detail").eq("job_id",CW.id).order("n",{ascending:false}).limit(14)]);
+  if(!j)return;
+  const run=["queued","running"].includes(j.status);
+  $("#cwout").style.display="block";$("#cwstop").style.display=run?"":"none";$("#cwgo").disabled=run;
+  let h=`<div class="small mut" style="margin-bottom:6px">${eh((j.goal||"").slice(0,160))}</div><b>Status:</b> ${eh({queued:"na fila",running:"trabalhando",done:"concluído",error:"erro",stopped:"parado"}[j.status]||j.status)} · passos: ${j.steps||0}`;
+  if(j.last_shot){const u=await signed(j.last_shot);if(u)h+=`<div style="margin:10px 0"><div class="small mut">Tela do PC (ao vivo)</div><img src="${u}" style="width:100%;border-radius:10px;border:1px solid var(--bd)"></div>`}
+  if(j.result)h+=`<div style="margin:8px 0;white-space:pre-wrap">${eh(j.result)}</div>`;
+  if(j.error)h+=`<div style="margin:8px 0;color:#fca5a5">${eh(j.error)}</div>`;
+  if(j.report_path){const u=await signed(j.report_path);if(u)h+=`<p><a class="btn" href="${u}" download>Baixar o relatório</a></p>`}
+  h+=(st||[]).map(x=>`<details style="margin-top:6px"><summary class="small"><b>${x.n}. ${eh(x.kind)}</b> ${eh((x.detail||"").split("\n")[0].slice(0,100))}</summary><pre class="small" style="white-space:pre-wrap;overflow:auto;max-height:180px">${eh(x.detail)}</pre></details>`).join("");
+  $("#cwout").innerHTML=h;
+  if(run)CW.t=setTimeout(cwPoll,3000);
+}
+const AGENT_RE=/^\s*(investig|fa[çc]a (uma |a )?investiga|osint|pesquise (na internet|na web|sobre)|abra o (site|navegador|chrome)|entre no site|acesse o site|controle o (meu )?(pc|computador)|melhore o desempenho|crie (um )?(programa|sistema|relat[oó]rio|documento|planilha)|programe)/i;
+const IMG_RE=/^\s*(crie|gere|desenhe|fa[çc]a|me d[êe]) (uma |um )?(foto|imagem|desenho|ilustra[çc][ãa]o|logo)/i;
+
 async function pgStatus(){const r=await invoke("dev",{action:"status"});const c=$("#pgchip");const on=!!r.online;c.classList.toggle("on",on);c.querySelector("b").textContent=on?"ambiente ligado":"ambiente desligado (rode o Colab)";}
 async function pgStart(){pgStatus();if(!PG.t&&PG.id)pgPoll();}
 $("#pgstop").onclick=async()=>{if(PG.id){await invoke("dev",{action:"job_stop",id:PG.id});toast("Parando…")}};
