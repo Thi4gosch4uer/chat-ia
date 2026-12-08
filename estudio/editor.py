@@ -85,7 +85,7 @@ def unload():
 
 def dims(w, h, side):
     k = min(1.0, side / max(w, h))
-    return max(256, int(w * k) // 16 * 16), max(256, int(h * k) // 16 * 16)
+    return max(256, int(w * k) // 32 * 32), max(256, int(h * k) // 32 * 32)
 
 def run(img_b64, prompt, quality, seed):
     import torch
@@ -103,11 +103,11 @@ def run(img_b64, prompt, quality, seed):
         gen = torch.Generator("cpu").manual_seed(seed)
         S["msg"] = "Editando a foto"
         try:
-            kw = dict(image=img, prompt=full, guidance_scale=2.5, num_inference_steps=steps, width=w, height=h, generator=gen)
+            kw = dict(image=img, prompt=full, guidance_scale=2.5, num_inference_steps=steps, width=w, height=h, max_area=w * h, generator=gen)
             try: out = S["pipe"](_auto_resize=False, **kw).images[0]
             except TypeError: out = S["pipe"](**kw).images[0]
         except torch.cuda.OutOfMemoryError:
-            torch.cuda.empty_cache(); side = max(448, int(side * 0.78) // 16 * 16); S["msg"] = "Pouca memoria, tentando menor"; log("OOM, nova tentativa com lado", side); continue
+            torch.cuda.empty_cache(); side = max(448, int(side * 0.78) // 32 * 32); S["msg"] = "Pouca memoria, tentando menor"; log("OOM, nova tentativa com lado", side); continue
         a = np.asarray(out)
         if a.std() < 2:  # imagem preta/chapada: o fp16 deu problema, refaz em bf16
             log("saida chapada, refazendo em bf16"); unload(); continue
