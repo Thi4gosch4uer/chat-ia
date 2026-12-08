@@ -227,6 +227,7 @@ function mascot(state){
   <button data-go="video"><span data-ic="film"></span>Vídeo comercial</button>
   <button data-go="agente"><span data-ic="userp"></span>Agente do PC</button>
   <button data-go="prog"><span data-ic="chat"></span>Programador</button>
+  <button data-go="pcdev"><span data-ic="folder"></span>Programador no PC</button>
   <button data-go="arq"><span data-ic="folder"></span>Meus arquivos</button>
   <button data-go="mem"><span data-ic="mark"></span>Memória</button>
  </div>
@@ -289,6 +290,16 @@ function mascot(state){
    <textarea class="inp" id="pgin" rows="4" placeholder="Ex.: Um programa em Python que lê uma planilha Excel e gera um PDF com o resumo"></textarea>
    <div style="display:flex;gap:8px;margin-top:10px"><button class="btn" id="pggo">Criar programa</button><button class="btn ghost" id="pgstop" style="display:none">Parar</button></div></div>
    <div class="card" id="pgout" style="display:none"></div></div></div></section>
+  <section class="view" id="v-pcdev"><div class="scroll"><div class="wrap">
+   <div class="card"><h3><span data-ic="folder"></span>Programador no PC <span class="chip" id="pcchip"><i></i><b>verificando…</b></span></h3>
+   <div class="mut small">A IA escreve os arquivos direto no seu computador (pasta "Projetos" na Área de Trabalho), roda, testa e corrige. Você pode anexar ZIPs e colar links do GitHub para ela usar como base.</div>
+   <textarea class="inp" id="pcin" rows="4" placeholder="Ex.: Crie um programa que converte PDFs em texto. Ou: pegue este projeto e corrija os erros para ele rodar."></textarea>
+   <label class="l" style="margin-top:10px">Links do GitHub (um por linha, opcional)</label>
+   <textarea class="inp" id="pcgh" rows="2" placeholder="https://github.com/usuario/projeto"></textarea>
+   <label class="l" style="margin-top:10px">Arquivos ZIP (opcional)</label>
+   <input type="file" id="pcfiles" accept=".zip,.txt,.json,.md,.csv" multiple class="inp">
+   <div style="display:flex;gap:8px;margin-top:12px"><button class="btn" id="pcgo">Criar no meu PC</button><button class="btn ghost" id="pcstop" style="display:none">Parar</button></div></div>
+   <div class="card" id="pcout" style="display:none"></div></div></div></section>
   <section class="view" id="v-arq"><div class="scroll"><div class="wrap"><div id="flist" class="mut">Carregando…</div></div></div></section>
   <section class="view" id="v-mem"><div class="scroll"><div class="wrap"><div class="card"><h3><span data-ic="mark"></span>O que a IA deve lembrar</h3><div class="mut small">Fatos sobre você que entram em todas as conversas de texto.</div>
    <div style="display:flex;gap:8px;margin-top:10px"><input class="inp" id="mtxt" placeholder="Ex.: Sou advogado e prefiro respostas objetivas"><button class="btn" id="madd">Guardar</button></div></div><div class="card" id="mlist"></div></div></div></section>
@@ -387,9 +398,9 @@ $("#logout").onclick=async()=>{await sb.auth.signOut();location.reload()};
 function go(v){
   $$(".view").forEach(x=>x.classList.toggle("on",x.id==="v-"+v));
   $$("#nav button").forEach(b=>b.classList.toggle("on",b.dataset.go===v||b.dataset.go===v+":"+MODE));
-  const T={chat:"Conversa",voz:"Gerar voz",clonar:"Clonar voz",video:"Vídeo comercial",arq:"Meus arquivos",mem:"Memória",agente:"Agente do PC",prog:"Programador"};
+  const T={chat:"Conversa",voz:"Gerar voz",clonar:"Clonar voz",video:"Vídeo comercial",arq:"Meus arquivos",mem:"Memória",agente:"Agente do PC",prog:"Programador",pcdev:"Programador no PC"};
   $("#title").textContent=v==="chat"?(CHAT?.title||"Nova conversa"):T[v];
-  if(v==="agente")agStart();if(v==="prog")pgStart();if(v==="arq")loadFiles();if(v==="mem")loadMem();
+  if(v==="pcdev")pcStart();if(v==="agente")agStart();if(v==="prog")pgStart();if(v==="arq")loadFiles();if(v==="mem")loadMem();
   document.body.classList.remove("so");
 }
 $$("#nav button").forEach(b=>b.onclick=()=>{
@@ -766,5 +777,45 @@ async function pgPoll(){
   h+=(st||[]).map(x=>`<details style="margin-top:8px"><summary class="small"><b>${x.n}. ${eh(x.kind)}</b> ${eh((x.detail||"").split("\n")[0].slice(0,90))}</summary><pre class="small" style="white-space:pre-wrap;overflow:auto;max-height:200px">${eh(x.detail)}</pre></details>`).join("");
   $("#pgout").innerHTML=h;
   if(run)PG.t=setTimeout(pgPoll,3000);
+}
+
+/* ================= PROGRAMADOR NO PC ================= */
+let PC={id:null,t:null};
+async function pcStatus(){const r=await invoke("pcdev",{action:"status"});const c=$("#pcchip");const on=!!r.pc_online;c.classList.toggle("on",on);c.querySelector("b").textContent=on?"Byte conectado":"Byte desligado (abra o atalho Byte IA)"}
+function pcStart(){pcStatus();if(!PC.t&&PC.id)pcPoll()}
+$("#pcstop").onclick=async()=>{if(PC.id){await invoke("pcdev",{action:"job_stop",id:PC.id});toast("Parando…")}};
+$("#pcgo").onclick=async()=>{
+  let goal=$("#pcin").value.trim();if(goal.length<5)return toast("Descreva o que criar");
+  const gh=$("#pcgh").value.trim();if(gh)goal+="\n\nLinks do GitHub para usar:\n"+gh;
+  const btn=$("#pcgo");btn.disabled=true;
+  try{
+    const {data:u}=await sb.auth.getUser();const uid=u.user.id;const atts=[];
+    for(const f of $("#pcfiles").files){
+      if(f.size>45*1024*1024){toast("Arquivo muito grande (máx. 45 MB): "+f.name);btn.disabled=false;return}
+      const nm=f.name.replace(/[^\w.\- ]/g,"_");const path=`${uid}/pcdev/${Date.now()}-${nm}`;
+      toast("Enviando "+f.name+"…");
+      const {error}=await sb.storage.from("imagens").upload(path,f,{upsert:true,contentType:f.type||"application/octet-stream"});
+      if(error){toast("Falha ao enviar "+f.name+": "+error.message);btn.disabled=false;return}
+      atts.push({name:nm,path});
+    }
+    const r=await invoke("pcdev",{action:"job_create",goal,attachments:atts,max_steps:45});
+    if(!r.ok){toast(r.error||"Erro");btn.disabled=false;return}
+    PC.id=r.id;$("#pcout").style.display="block";$("#pcout").innerHTML="<div class='mut'>Esperando o Byte pegar o trabalho…</div>";pcPoll();
+  }catch(e){toast("Erro: "+(e.message||e));btn.disabled=false}
+};
+async function pcPoll(){
+  clearTimeout(PC.t);PC.t=null;if(!PC.id)return;
+  const [{data:j},{data:st}]=await Promise.all([sb.from("pc_jobs").select("status,steps,max_steps,result,error,folder").eq("id",PC.id).maybeSingle(),sb.from("pc_steps").select("n,kind,detail").eq("job_id",PC.id).order("n",{ascending:false}).limit(25)]);
+  if(!j)return;
+  const run=["queued","running"].includes(j.status);
+  $("#pcstop").style.display=run?"":"none";$("#pcgo").disabled=run;
+  const names={queued:"na fila",running:"trabalhando",done:"pronto",error:"erro",stopped:"parado"};
+  let h=`<b>Status:</b> ${eh(names[j.status]||j.status)} · passos: ${j.steps||0}/${j.max_steps||""}`;
+  if(j.folder)h+=`<div class="small mut" style="margin-top:4px">Pasta: ${eh(j.folder)}</div>`;
+  if(j.result)h+=`<div style="margin:10px 0;white-space:pre-wrap">${eh(j.result)}</div>`;
+  if(j.error)h+=`<div style="margin:10px 0;color:#fca5a5">${eh(j.error)}</div>`;
+  h+=(st||[]).map(x=>`<details style="margin-top:8px"><summary class="small"><b>${x.n}. ${eh(x.kind)}</b> ${eh((x.detail||"").split("\n")[0].slice(0,100))}</summary><pre class="small" style="white-space:pre-wrap;overflow:auto;max-height:220px">${eh(x.detail)}</pre></details>`).join("");
+  $("#pcout").innerHTML=h;
+  if(run)PC.t=setTimeout(pcPoll,3000);
 }
 </script></body></html>
