@@ -225,6 +225,8 @@ function mascot(state){
   <button data-go="voz"><span data-ic="wave"></span>Gerar voz</button>
   <button data-go="clonar"><span data-ic="userp"></span>Clonar voz</button>
   <button data-go="video"><span data-ic="film"></span>Vídeo comercial</button>
+  <button data-go="agente"><span data-ic="userp"></span>Agente do PC</button>
+  <button data-go="prog"><span data-ic="chat"></span>Programador</button>
   <button data-go="arq"><span data-ic="folder"></span>Meus arquivos</button>
   <button data-go="mem"><span data-ic="mark"></span>Memória</button>
  </div>
@@ -275,6 +277,18 @@ function mascot(state){
    <div style="margin-top:14px"><button class="btn" id="vvgo"><span data-ic="film"></span> Criar vídeo</button></div><div id="vvmsg" class="small"></div>
    <div class="work" id="vvwork"><div class="mh" data-mascot="film"></div><div class="t"><b class="tt">Trabalhando…</b><div class="bar"><i id="vvbar"></i></div></div></div>
    <div id="vvout"></div></div></div></section>
+  <section class="view" id="v-agente"><div class="scroll"><div class="wrap">
+   <div class="card"><h3><span data-ic="userp"></span>Agente do PC <span class="chip" id="agchip"><i></i><b>verificando…</b></span></h3>
+   <div class="mut small">Descreva a tarefa. A IA olha a tela do seu computador e mexe com mouse e teclado. Para parar, é só clicar em Parar (ou jogar o mouse num canto da tela).</div>
+   <textarea class="inp" id="agin" rows="3" placeholder="Ex.: Abra o Chrome, entre no site X e me traga os números de outubro"></textarea>
+   <div style="display:flex;gap:8px;margin-top:10px"><button class="btn" id="aggo">Começar</button><button class="btn ghost" id="agstop" style="display:none">Parar</button></div></div>
+   <div class="card" id="agout" style="display:none"></div></div></div></section>
+  <section class="view" id="v-prog"><div class="scroll"><div class="wrap">
+   <div class="card"><h3><span data-ic="chat"></span>Programador <span class="chip" id="pgchip"><i></i><b>verificando…</b></span></h3>
+   <div class="mut small">A IA cria, testa, corrige e empacota o programa num ambiente próprio com internet. No fim você baixa o zip.</div>
+   <textarea class="inp" id="pgin" rows="4" placeholder="Ex.: Um programa em Python que lê uma planilha Excel e gera um PDF com o resumo"></textarea>
+   <div style="display:flex;gap:8px;margin-top:10px"><button class="btn" id="pggo">Criar programa</button><button class="btn ghost" id="pgstop" style="display:none">Parar</button></div></div>
+   <div class="card" id="pgout" style="display:none"></div></div></div></section>
   <section class="view" id="v-arq"><div class="scroll"><div class="wrap"><div id="flist" class="mut">Carregando…</div></div></div></section>
   <section class="view" id="v-mem"><div class="scroll"><div class="wrap"><div class="card"><h3><span data-ic="mark"></span>O que a IA deve lembrar</h3><div class="mut small">Fatos sobre você que entram em todas as conversas de texto.</div>
    <div style="display:flex;gap:8px;margin-top:10px"><input class="inp" id="mtxt" placeholder="Ex.: Sou advogado e prefiro respostas objetivas"><button class="btn" id="madd">Guardar</button></div></div><div class="card" id="mlist"></div></div></div></section>
@@ -373,9 +387,9 @@ $("#logout").onclick=async()=>{await sb.auth.signOut();location.reload()};
 function go(v){
   $$(".view").forEach(x=>x.classList.toggle("on",x.id==="v-"+v));
   $$("#nav button").forEach(b=>b.classList.toggle("on",b.dataset.go===v||b.dataset.go===v+":"+MODE));
-  const T={chat:"Conversa",voz:"Gerar voz",clonar:"Clonar voz",video:"Vídeo comercial",arq:"Meus arquivos",mem:"Memória"};
+  const T={chat:"Conversa",voz:"Gerar voz",clonar:"Clonar voz",video:"Vídeo comercial",arq:"Meus arquivos",mem:"Memória",agente:"Agente do PC",prog:"Programador"};
   $("#title").textContent=v==="chat"?(CHAT?.title||"Nova conversa"):T[v];
-  if(v==="arq")loadFiles();if(v==="mem")loadMem();
+  if(v==="agente")agStart();if(v==="prog")pgStart();if(v==="arq")loadFiles();if(v==="mem")loadMem();
   document.body.classList.remove("so");
 }
 $$("#nav button").forEach(b=>b.onclick=()=>{
@@ -704,4 +718,53 @@ async function loadMem(){
 }
 $("#madd").onclick=async()=>{const t=$("#mtxt").value.trim();if(!t)return;const {error}=await sb.from("memories").insert({text:t});if(error){toast("Erro: "+error.message);return}$("#mtxt").value="";loadMem()};
 boot();
+
+/* ================= AGENTE + PROGRAMADOR ================= */
+const eh=t=>String(t??"").replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
+let AG={id:null,t:null},PG={id:null,t:null};
+async function agStatus(){const r=await invoke("agent",{action:"status"});const c=$("#agchip");const on=!!r.pc_online;c.classList.toggle("on",on);c.querySelector("b").textContent=on?"PC conectado":"PC desligado (abra o iniciar_agente.bat)";return on}
+async function agStart(){agStatus();if(!AG.t&&AG.id)agPoll();}
+$("#agstop").onclick=async()=>{if(AG.id){await invoke("agent",{action:"task_stop",id:AG.id});toast("Parando…")}};
+$("#aggo").onclick=async()=>{
+  const goal=$("#agin").value.trim();if(goal.length<5)return toast("Descreva a tarefa");
+  const r=await invoke("agent",{action:"task_create",goal,max_steps:25});
+  if(!r.ok)return toast(r.error||"Erro");
+  AG.id=r.id;$("#agout").style.display="block";$("#agout").innerHTML="<div class='mut'>Aguardando o PC pegar a tarefa…</div>";agPoll();
+};
+async function agPoll(){
+  clearTimeout(AG.t);AG.t=null;if(!AG.id)return;
+  const [{data:t},{data:st}]=await Promise.all([sb.from("agent_tasks").select("status,steps,result,error,stop").eq("id",AG.id).maybeSingle(),sb.from("agent_steps").select("n,thought,action,shot_path").eq("task_id",AG.id).order("n",{ascending:false}).limit(8)]);
+  if(!t)return;
+  const run=["queued","running"].includes(t.status);
+  $("#agstop").style.display=run?"":"none";$("#aggo").disabled=run;
+  let h=`<b>Status:</b> ${eh({queued:"na fila",running:"executando",done:"concluído",error:"erro",stopped:"parado"}[t.status]||t.status)} · passos: ${t.steps||0}`;
+  if(t.result)h+=`<div style="margin:8px 0;white-space:pre-wrap">${eh(t.result)}</div>`;
+  if(t.error)h+=`<div style="margin:8px 0;color:#fca5a5">${eh(t.error)}</div>`;
+  const rows=await Promise.all((st||[]).map(async x=>{const u=x.shot_path?await signed(x.shot_path):"";return `<div style="display:flex;gap:10px;margin-top:10px;align-items:flex-start">${u?`<img src="${u}" style="width:160px;border-radius:8px;border:1px solid var(--bd)">`:""}<div class="small"><b>${x.n}.</b> ${eh(x.thought)}<div class="mut">${eh(typeof x.action==="string"?x.action:JSON.stringify(x.action))}</div></div></div>`}));
+  $("#agout").innerHTML=h+rows.join("");
+  if(run)AG.t=setTimeout(agPoll,3000);
+}
+async function pgStatus(){const r=await invoke("dev",{action:"status"});const c=$("#pgchip");const on=!!r.online;c.classList.toggle("on",on);c.querySelector("b").textContent=on?"ambiente ligado":"ambiente desligado (rode o Colab)";}
+async function pgStart(){pgStatus();if(!PG.t&&PG.id)pgPoll();}
+$("#pgstop").onclick=async()=>{if(PG.id){await invoke("dev",{action:"job_stop",id:PG.id});toast("Parando…")}};
+$("#pggo").onclick=async()=>{
+  const goal=$("#pgin").value.trim();if(goal.length<5)return toast("Descreva o programa");
+  const r=await invoke("dev",{action:"job_create",goal});
+  if(!r.ok)return toast(r.error||"Erro");
+  PG.id=r.id;$("#pgout").style.display="block";$("#pgout").innerHTML="<div class='mut'>Na fila…</div>";pgPoll();
+};
+async function pgPoll(){
+  clearTimeout(PG.t);PG.t=null;if(!PG.id)return;
+  const [{data:j},{data:st}]=await Promise.all([sb.from("dev_jobs").select("status,steps,result,error,zip_path").eq("id",PG.id).maybeSingle(),sb.from("dev_steps").select("n,kind,detail").eq("job_id",PG.id).order("n",{ascending:false}).limit(12)]);
+  if(!j)return;
+  const run=["queued","running"].includes(j.status);
+  $("#pgstop").style.display=run?"":"none";$("#pggo").disabled=run;
+  let h=`<b>Status:</b> ${eh({queued:"na fila",running:"trabalhando",done:"pronto",error:"erro",stopped:"parado"}[j.status]||j.status)} · passos: ${j.steps||0}`;
+  if(j.result)h+=`<div style="margin:8px 0;white-space:pre-wrap">${eh(j.result)}</div>`;
+  if(j.error)h+=`<div style="margin:8px 0;color:#fca5a5">${eh(j.error)}</div>`;
+  if(j.zip_path){const u=await signed(j.zip_path);if(u)h+=`<p><a class="btn" href="${u}" download="projeto.zip">Baixar o zip</a></p>`}
+  h+=(st||[]).map(x=>`<details style="margin-top:8px"><summary class="small"><b>${x.n}. ${eh(x.kind)}</b> ${eh((x.detail||"").split("\n")[0].slice(0,90))}</summary><pre class="small" style="white-space:pre-wrap;overflow:auto;max-height:200px">${eh(x.detail)}</pre></details>`).join("");
+  $("#pgout").innerHTML=h;
+  if(run)PG.t=setTimeout(pgPoll,3000);
+}
 </script></body></html>
