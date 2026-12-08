@@ -31,6 +31,20 @@ def free_other_gpu_users():
     try: requests.post("http://127.0.0.1:8000/unload", headers={"X-Token": TOKEN}, timeout=5)
     except Exception: pass
 
+def to_cuda(m):
+    import torch
+    n = 0
+    for mod in m.modules():
+        for k, p in list(mod._parameters.items()):
+            if p is not None and p.device.type != "cuda":
+                try: mod._parameters[k] = p.to("cuda"); n += 1
+                except Exception: pass
+        for k, bf in list(mod._buffers.items()):
+            if bf is not None and bf.device.type != "cuda":
+                try: mod._buffers[k] = bf.to("cuda"); n += 1
+                except Exception: pass
+    return n
+
 def load(dtype_name="fp16"):
     import torch
     from diffusers import FluxKontextPipeline, FluxTransformer2DModel, GGUFQuantizationConfig, FlowMatchEulerDiscreteScheduler
@@ -53,6 +67,9 @@ def load(dtype_name="fp16"):
     sch = FlowMatchEulerDiscreteScheduler.from_config(SCH_CFG)
     pipe = FluxKontextPipeline.from_pretrained(BASE, transformer=tr, text_encoder_2=t5, scheduler=sch, torch_dtype=dt)
     pipe.text_encoder.to('cuda'); pipe.vae.to('cuda')
+    for nm, m in (("transformer", tr), ("t5", t5), ("clip", pipe.text_encoder), ("vae", pipe.vae)):
+        n = to_cuda(m)
+        if n: log("movidos para a GPU:", nm, n)
     try: pipe.vae.enable_tiling()
     except Exception: pass
     S["pipe"], S["dtype"] = pipe, dtype_name
