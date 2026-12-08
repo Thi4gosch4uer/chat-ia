@@ -184,7 +184,7 @@ def worker(jid, kind, payload):
                 t0 = time.time(); ready = False
                 while time.time() - t0 < 3000:   # o editor instala/carrega em segundo plano na 1a vez
                     try:
-                        h = requests.get("http://127.0.0.1:8002/health", headers={"X-Token": TOKEN}, timeout=5).json()
+                        h = requests.get("http://127.0.0.1:8003/health", headers={"X-Token": TOKEN}, timeout=5).json()
                         ready = True; break
                     except Exception:
                         prog("Instalando o editor de fotos (só na primeira vez, ~10 min)", 5); time.sleep(8)
@@ -192,13 +192,13 @@ def worker(jid, kind, payload):
                 res = {}
                 def _call():
                     try:
-                        r = requests.post("http://127.0.0.1:8002/edit", headers={"X-Token": TOKEN}, timeout=3000,
+                        r = requests.post("http://127.0.0.1:8003/edit", headers={"X-Token": TOKEN}, timeout=3000,
                                           json={"image_b64": payload["image_b64"], "prompt": payload["prompt"], "quality": payload.get("quality", "normal"), "seed": int(payload.get("seed", 0) or 0)})
                         res["r"] = r
                     except Exception as e: res["e"] = e
                 th = threading.Thread(target=_call, daemon=True); th.start()
                 while th.is_alive():
-                    try: prog(requests.get("http://127.0.0.1:8002/health", headers={"X-Token": TOKEN}, timeout=5).json().get("msg") or "Editando a foto", 30)
+                    try: prog(requests.get("http://127.0.0.1:8003/health", headers={"X-Token": TOKEN}, timeout=5).json().get("msg") or "Editando a foto", 30)
                     except Exception: pass
                     th.join(6)
                 if "e" in res: raise res["e"]
