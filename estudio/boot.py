@@ -15,7 +15,7 @@ def sh(cmd, check=True):
     if check and r.returncode: raise RuntimeError("falhou: " + cmd[:80])
     return r.returncode
 
-for f in ("compose.py", "studio.py"):
+for f in ("compose.py", "studio.py", "llm_boot.py"):
     for k in range(3):
         try:
             t = requests.get(BASE + f + "?t=" + str(int(time.time())), timeout=30); t.raise_for_status()
@@ -34,7 +34,9 @@ if not os.path.exists(VENV + "/.ok"):
             ok = True; break
     if not ok: log("INSTALACAO FALHOU"); sys.exit(1)
     open(VENV + "/.ok", "w").write("1")
+sh(f"uv pip install --python {PY} -U edge-tts", check=False)
 log("ambiente pronto")
+subprocess.Popen([sys.executable, D + "/llm_boot.py"], env=dict(os.environ), stdout=open(D + "/llm.log", "a"), stderr=subprocess.STDOUT)
 
 env = dict(os.environ, STUDIO_TOKEN=TOKEN, STUDIO_OUT=D + "/out", STUDIO_PORT="8001", PYTHONUNBUFFERED="1")
 subprocess.Popen([PY, D + "/studio.py"], env=env, stdout=open(D + "/studio.log", "a"), stderr=subprocess.STDOUT)
