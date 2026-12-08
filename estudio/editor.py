@@ -1,5 +1,5 @@
 # Editor de fotos (FLUX.1 Kontext, versao comprimida GGUF) - roda no Colab T4, sem filtro.
-# Processo separado (porta 8003, ambiente /content/ve): so muda o que foi pedido e mantem o resto da foto.
+# Processo separado (porta 8003, ambiente /content/ve): so muda o que foi pedido Editor: usa pouca memoriae mantem o resto da foto.
 import os, io, gc, time, base64, threading, traceback, json, random
 import requests
 from fastapi import FastAPI, Header, HTTPException
@@ -43,13 +43,16 @@ def load(dtype_name="fp16"):
     cfgdir = D + "/kcfg/transformer"; os.makedirs(cfgdir, exist_ok=True)
     json.dump(TR_CFG, open(cfgdir + "/config.json", "w"))
     S["msg"] = "Carregando o modelo"
-    tr = FluxTransformer2DModel.from_single_file(gg, quantization_config=GGUFQuantizationConfig(compute_dtype=dt),
-                                                 torch_dtype=dt, config=D + "/kcfg", subfolder="transformer")
-    t5 = T5EncoderModel.from_pretrained(BASE, subfolder="text_encoder_2", torch_dtype=dt,
+    t5 = T5EncoderModel.from_pretrained(BASE, subfolder="text_encoder_2", torch_dtype=dt, device_map={"": 0}, low_cpu_mem_usage=True,
                                         quantization_config=BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type="nf4", bnb_4bit_compute_dtype=dt))
+    gc.collect()
+    kw = dict(quantization_config=GGUFQuantizationConfig(compute_dtype=dt), torch_dtype=dt, config=D + "/kcfg", subfolder="transformer")
+    try: tr = FluxTransformer2DModel.from_single_file(gg, device_map="cuda", **kw)
+    except Exception as e:
+        log("sem device_map:", str(e)[:120]); tr = FluxTransformer2DModel.from_single_file(gg, **kw).to("cuda")
     sch = FlowMatchEulerDiscreteScheduler.from_config(SCH_CFG)
     pipe = FluxKontextPipeline.from_pretrained(BASE, transformer=tr, text_encoder_2=t5, scheduler=sch, torch_dtype=dt)
-    pipe.enable_model_cpu_offload()
+    pipe.text_encoder.to('cuda'); pipe.vae.to('cuda')
     try: pipe.vae.enable_tiling()
     except Exception: pass
     S["pipe"], S["dtype"] = pipe, dtype_name
